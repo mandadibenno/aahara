@@ -1,0 +1,44 @@
+# AI setup (Claude API)
+
+## Key
+
+1. Create an API key at [console.anthropic.com](https://console.anthropic.com) and add credit.
+2. Set a monthly spend limit in the Console as an outer safety net.
+3. Store the key only as the `ANTHROPIC_API_KEY` Edge Function secret. It never reaches the browser, the Android app or Git.
+
+## How the AI is used
+
+| Feature | Call | Effort | Output |
+|---|---|---|---|
+| Next-day meal plan | 1 per household per day | `medium` (`AI_EFFORT_PLAN`) | Structured JSON, then balanced by code |
+| Report analysis | 1 per uploaded report | `medium` | Structured JSON: values, findings, implications |
+| Food photo, voice or text | 1 per estimate | `low` | Structured JSON, reviewed by the user |
+| Daily summary | 1 per person per day | `low` | Structured JSON |
+| Weekly report | 1 per person per week | `medium` | Structured JSON |
+| Assistant | 1+ per message | `medium` (`AI_EFFORT_CHAT`) | Streaming text, optional `remember` tool |
+
+All calls:
+
+- use `claude-opus-5-5` by default (override with `AI_MODEL`);
+- use adaptive thinking and structured outputs (`output_config.format`), so responses are validated against a schema;
+- enable **server-side refusal fallbacks** (`fallbacks: "default"`): if the model declines for policy reasons, the API retries on a fallback model inside the same call. A request that is still declined returns a polite message to the user;
+- cache the long, stable system prompt (food catalogue and rules) with prompt caching;
+- record tokens and cost per user and task in `ai_usage`.
+
+## Cost estimate (two active users, default model)
+
+| Item | Per day | Notes |
+|---|---|---|
+| Shared meal plan | ~$0.15-0.25 | ~8k input and ~6-9k output tokens |
+| Daily summaries (×2) | ~$0.05 | |
+| Food photo / text estimates (~8) | ~$0.25-0.40 | The food catalogue is resent unless calls fall within the cache window |
+| Assistant (~5 messages) | ~$0.10 | |
+| **Typical total** | **~$0.60-0.80/day, about $18-25/month** | Reports add ~$0.10-0.30 each |
+
+These are estimates from token counts at $4 / $20 per million input / output tokens; your real numbers appear under **Settings → Agent & AI**. Each person has a monthly budget (default $15). When it runs out, AI features pause until the 1st, and everything else keeps working.
+
+To spend less, set `AI_MODEL` to a cheaper model, or lower the effort levels. This trades some quality, so measure before switching.
+
+## Privacy
+
+Medical documents, food photos and health context are sent to the Claude API over TLS only when a feature needs them, and only for people who turned on **AI processing** consent. Under Anthropic's commercial terms, API inputs and outputs are not used to train models by default; review the current terms for your account.

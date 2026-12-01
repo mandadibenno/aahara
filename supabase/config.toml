@@ -1,0 +1,86 @@
+# Supabase CLI configuration (local development and function settings).
+# Production auth URLs are set in the Supabase dashboard; see docs/supabase-setup.md.
+project_id = "aahara"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/**"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+minimum_password_length = 10
+password_requirements = "lower_upper_letters_digits"
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
+
+[storage]
+enabled = true
+file_size_limit = "20MiB"
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+deno_version = 2
+
+# Functions called by signed-in users: the platform verifies the user's JWT.
+[functions.analyze-report]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.estimate-food]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.generate-plan]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.assistant]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.targets]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.account]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+# Called by Supabase Cron with a shared secret (x-cron-secret), not a user JWT.
+[functions.agent-tick]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.agent-worker]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Called by the Android companion with a device token; pairing uses a one-time code.
+[functions.wearable-ingest]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.device-link]
+verify_jwt = false
+import_map = "./functions/deno.json"

@@ -1,0 +1,69 @@
+# Architecture
+
+## Components
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Web app | React 19, TypeScript, Vite, TanStack Query, React Router, Recharts, Workbox | All screens, offline app shell, push subscription, voice capture (Web Speech API), image downscaling before upload |
+| Shared core | Pure TypeScript (`supabase/functions/_shared/core`) | BMR/TDEE/adaptive expenditure, calorie floors, weight trend, plateau, roadmap, plan balancing, lab safety rules, reminder logic, wearable validation and de-duplication, food table. Imported by both the web app (`@core/*`) and the Edge Functions, so both always compute the same numbers. |
+| Database | Supabase Postgres 17 | 39 tables, Row Level Security on every table, RPCs for households, sharing, consent and the task queue |
+| Storage | Supabase Storage | Private buckets `medical-documents` and `food-photos`, one folder per user |
+| Edge Functions | Deno | AI calls, the background agent, wearable ingestion, device pairing, export and deletion |
+| Scheduler | Supabase Cron (pg_cron + pg_net) | Calls `agent-tick` every 5 minutes |
+| AI | Claude API (`claude-opus-5-5` by default) | Structured outputs for plans, reports, food estimates and summaries; streaming chat |
+| Android companion | Kotlin, Jetpack Compose, Health Connect 1.1.0, WorkManager | Reads Health Connect and uploads to `wearable-ingest` |
+
+## The background agent
+
+```mermaid
+sequenceDiagram
+  participant Cron as Supabase Cron (every 5 min)
+  participant Tick as agent-tick
+  participant DB as Postgres
+  participant Worker as agent-worker
+  participant AI as Claude API
+  Cron->>Tick: POST + x-cron-secret
+  Tick->>DB: enqueue_due_agent_tasks()  (idempotency keys)
+  Tick->>DB: due reminders → evaluate context → push / skip
+  Tick->>DB: claim_agent_tasks(4)  (FOR UPDATE SKIP LOCKED)
+  Tick-->>Worker: one request per task (background)
+  Worker->>DB: build context (targets, intake, wearables, labs, memory)
+  Worker->>AI: structured request
+  AI-->>Worker: plan / summary / report JSON
+  Worker->>DB: validate, balance portions, store
+  Worker->>DB: finish_agent_task(ok) or retry with backoff
+  Worker-->>Worker: push "Tomorrow's plan is ready"
+```
+
+- **No duplicates:** each scheduled task has a unique `idempotency_key` (for example `daily_plan:h:<household>:<date>`), so a repeated tick inserts nothing new.
+- **Retries:** failures are retried after 5, 10 and 20 minutes. Permanent errors (no consent, budget used up, incomplete profile) are not retried. A task whose worker died is reclaimed after 15 minutes.
+- **Logs:** `agent_logs` records every run with duration and warnings, and `ai_usage` records tokens and cost per user and task.
+- **Cost control:** every AI call checks the person's monthly budget (`user_settings.ai_monthly_budget_usd`) first.
+
+## AI-generated vs calculated
+
+| Number | Source |
+|---|---|
+| Calorie, protein, fibre and water targets | Calculated in code (`core/energy.ts`), with the working shown to the user |
+| Meal nutrition | Calculated from the food table; the AI only picks dishes and rough amounts |
+| Portion sizes | AI proposes them; code rescales to each person's targets and enforces floors |
+| Lab flags | Deterministic rules (`core/safety.ts`) combined with the report's own reference range; the AI's severity can only raise a flag, never lower it |
+| Food photo estimates | AI estimate, always reviewed by the person before saving |
+| Report summaries, plans' rationale, coaching notes | AI-generated and labelled as such |
+
+## Wearable data flow
+
+1. Samsung Health, the Fitbit app and the Pixel Watch app write to **Health Connect** on the phone.
+2. **Aahara Sync** reads it: daily totals through Health Connect's aggregation (which de-duplicates across apps using the priority you set), and sleep, workouts and weigh-ins as individual records with their Health Connect ids.
+3. It uploads to `wearable-ingest` with a per-device token (only a SHA-256 hash is stored server-side).
+4. The function validates ranges, drops impossible values, removes overlapping sessions and weigh-ins written by two different apps, and upserts by id, so re-syncs update instead of duplicating.
+5. `wearable_sync_status` records what was granted or denied and when the last sync happened. The app shows this on every wearable tile.
+
+## Request authentication
+
+| Caller | Mechanism |
+|---|---|
+| Web app → database | User JWT (Supabase Auth) and RLS |
+| Web app → user functions | User JWT verified by the platform (`verify_jwt = true`), then RLS or explicit ownership checks |
+| Cron → agent functions | Shared `CRON_SECRET` header, compared in constant time |
+| Android → ingest | Device token from a one-time pairing code (10 minutes, single use) |

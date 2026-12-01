@@ -1,0 +1,32 @@
+{
+  "name": "aahara",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Aahara: a proactive AI health, nutrition and weight-management agent for two people.",
+  "type": "module",
+  "workspaces": [
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "test": "vitest run && npm run test -w web",
+    "test:core": "vitest run supabase/functions/_shared/core",
+    "test:db": "vitest run tests/db",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w web",
+    "lint": "npm run lint -w web",
+    "gen:seed": "node scripts/gen-food-seed.ts",
+    "check:seed": "node scripts/gen-food-seed.ts --check",
+    "audit:deps": "npm audit --omit=dev --audit-level=high"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^24.0.0",
+    "deno": "^2.9.6",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,152 @@
+// Conversational health assistant with the person's own context and
+// long-term memory. Streams the reply as Server-Sent Events.
+import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { aiModel, anthropic, checkBudget, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
+import type { Effort } from "../_shared/ai.ts";
+import { corsHeaders, HttpError, readJson, serve } from "../_shared/http.ts";
+import { requireConsent, requireUser } from "../_shared/supabase.ts";
+import { contextText, memberContext } from "../_shared/health.ts";
+import { localDate, localTime } from "../_shared/core/time.ts";
+
+const ASSISTANT_SYSTEM = `You are Aahara, a personal nutrition, fitness and health assistant for a couple in India. You know the user's profile, targets, lab results, meal plans and remembered preferences (given below). Answer like a knowledgeable, friendly dietitian and coach.
+
+- Be specific to this person: use their numbers, foods, routine and goals. Prefer practical Indian and South Indian home food.
+- Be brief by default (under 150 words) unless asked for detail. Use short lists when they help.
+- Explain lab results in plain language when asked, but do not diagnose. For anything that needs a doctor, say so plainly.
+- If the user mentions symptoms such as chest pain, fainting, severe breathlessness, very high or low blood sugar, thoughts of self-harm, or disordered eating, put safety first and direct them to medical help.
+- Never advise changing prescribed medicines or doses.
+- When the user shares a lasting preference, routine, dislike, goal or feedback on plans, call the remember tool after writing your reply. Do not remember one-off details, and never remember something the user asks you to forget.
+
+${SAFETY_RULES}`;
+
+const rememberTool: Anthropic.Beta.BetaTool = {
+  name: "remember",
+  description: "Save a durable fact about the user for future conversations and meal plans (preferences, routines, dislikes, goals, feedback). Call it after you have written your reply.",
+  strict: true,
+  eager_input_streaming: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["preference", "habit", "fact", "goal", "feedback", "health"] },
+      content: { type: "string", description: 'One short third-person sentence, e.g. "Prefers ragi dosa to oats for breakfast."' },
+    },
+    required: ["kind", "content"],
+    additionalProperties: false,
+  },
+};
+const MemoryInput = z.object({ kind: z.enum(["preference", "habit", "fact", "goal", "feedback", "health"]), content: z.string().min(3).max(500) });
+
+serve(async (req) => {
+  const { user, admin: a } = await requireUser(req);
+  const body = await readJson<{ conversation_id?: string; message?: string }>(req);
+  const text = body.message?.trim() ?? "";
+  if (!text) throw new HttpError(400, "Type a message.");
+  if (text.length > 4000) throw new HttpError(413, "Please keep messages under 4,000 characters.");
+  await requireConsent(a, user.id, ["ai_processing"]);
+  await checkBudget(a, user.id);
+
+  let conversationId = body.conversation_id ?? null;
+  if (conversationId) {
+    const { data } = await a.from("ai_conversations").select("id").eq("id", conversationId).eq("user_id", user.id).maybeSingle();
+    if (!data) throw new HttpError(404, "Conversation not found.");
+  } else {
+    const { data, error } = await a.from("ai_conversations").insert({ user_id: user.id, title: text.slice(0, 60) }).select("id").single();
+    if (error) throw error;
+    conversationId = data.id;
+  }
+  const { data: history } = await a.from("ai_messages").select("role, content").eq("conversation_id", conversationId)
+    .order("created_at", { ascending: false }).limit(20);
+  await a.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "user", content: text });
+
+  const { data: prof } = await a.from("profiles").select("timezone").eq("id", user.id).single();
+  const tz = prof?.timezone ?? "Asia/Kolkata";
+  const now = new Date();
+  const today = localDate(now, tz);
+  const ctx = await memberContext(a, user.id, today, "A");
+  const [{ data: todayLogs }, { data: plan }] = await Promise.all([
+    a.from("food_logs").select("meal_slot, description, kcal, protein_g").eq("user_id", user.id).eq("log_date", today),
+    a.from("meal_plans").select("content").contains("member_ids", [user.id]).eq("plan_date", today).eq("status", "ready").maybeSingle(),
+  ]);
+  const context = [
+    `Now: ${today} ${localTime(now, tz)} (${tz}).`,
+    contextText(ctx),
+    `Logged today: ${(todayLogs ?? []).map((l) => `${l.meal_slot}: ${l.description ?? "meal"} (${Math.round(l.kcal)} kcal, P ${Math.round(l.protein_g)} g)`).join("; ") || "nothing yet"}.`,
+    plan?.content ? `Today's plan: ${(plan.content.meals ?? []).map((m: { time: string; title: string }) => `${m.time} ${m.title}`).join("; ")}.` : "No plan for today.",
+  ].join("\n");
+
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    ...(history ?? []).reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+    { role: "user", content: text },
+  ];
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [
+    { type: "text", text: ASSISTANT_SYSTEM, cache_control: { type: "ephemeral" } },
+    { type: "text", text: `About the user:\n${context}` },
+  ];
+  const model = aiModel();
+  const effort = (Deno.env.get("AI_EFFORT_CHAT") as Effort) || "medium";
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      let reply = "";
+      const memories: z.infer<typeof MemoryInput>[] = [];
+      try {
+        let turn = messages;
+        for (let i = 0; i < 3; i++) {
+          const s = anthropic().beta.messages.stream({
+            model,
+            max_tokens: 8000,
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            thinking: { type: "adaptive" },
+            output_config: { effort },
+            system,
+            tools: [rememberTool],
+            messages: turn,
+          });
+          s.on("text", (delta) => {
+            reply += delta;
+            send({ type: "text", text: delta });
+          });
+          const msg = await s.finalMessage();
+          await recordUsage(a, [user.id], "assistant", msg.model ?? model, msg.usage);
+          if (msg.stop_reason === "refusal") {
+            const t = "I can't help with that one. If it's a medical concern, please speak to your doctor.";
+            reply += t;
+            send({ type: "text", text: t });
+            break;
+          }
+          const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+          if (msg.stop_reason !== "tool_use" || !uses.length) break;
+          const results: Anthropic.Beta.BetaToolResultBlockParam[] = uses.map((u) => {
+            const parsed = MemoryInput.safeParse(u.input);
+            if (parsed.success) memories.push(parsed.data);
+            return parsed.success
+              ? { type: "tool_result", tool_use_id: u.id, content: "Saved." }
+              : { type: "tool_result", tool_use_id: u.id, content: "Invalid input; nothing saved.", is_error: true };
+          });
+          if (reply.trim()) break; // the answer is already written
+          turn = [...turn, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: "user", content: results }];
+        }
+        if (reply.trim()) {
+          await a.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "assistant", content: reply.slice(0, 20000) });
+        }
+        if (memories.length) {
+          await a.from("ai_memories").insert(memories.slice(0, 3).map((m) => ({ user_id: user.id, kind: m.kind, content: m.content, source: "assistant", confidence: 0.8 })));
+          send({ type: "memories", items: memories.slice(0, 3) });
+        }
+        await a.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
+        send({ type: "done", conversation_id: conversationId });
+      } catch (e) {
+        send({ type: "error", message: toHttpError(e).message });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: { ...corsHeaders(req), "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Conversation-Id": conversationId ?? "" },
+  });
+});

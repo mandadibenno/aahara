@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-and-database:
+    name: Web, shared logic and database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Food table migration is generated from code
+        run: npm run check:seed
+      - name: Shared health logic + Row Level Security tests (PGlite)
+        run: npx vitest run
+      - name: Type-check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Web tests
+        run: npm run test -w web
+      - name: Production build (placeholder config)
+        run: npm run build -w web
+        env:
+          VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      - name: Dependency security check
+        run: npm audit --omit=dev --audit-level=high
+
+  edge-functions:
+    name: Edge Functions (Deno)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check every function
+        run: deno check --config deno.json */index.ts
+      - name: Lint
+        run: deno lint --config deno.json
+
+  android:
+    name: Android companion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.14.8"
+      - name: Unit tests and debug build
+        run: gradle -p android testDebugUnitTest assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aahara-sync-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14

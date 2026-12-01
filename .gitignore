@@ -1,0 +1,40 @@
+# Dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets: never commit these
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/functions/.env
+*.keystore
+*.jks
+keystore.properties
+local.properties
+google-services.json
+
+# Supabase local state
+supabase/.branches/
+supabase/.temp/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/captures/
+android/.kotlin/
+*.apk
+*.aab
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*.log

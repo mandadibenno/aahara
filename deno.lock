@@ -1,0 +1,78 @@
+{
+  "version": "5",
+  "specifiers": {
+    "jsr:@negrel/http-ece@0.7.0": "0.7.0",
+    "jsr:@negrel/webpush@0.5.0": "0.5.0",
+    "jsr:@std/bytes@1": "1.0.6",
+    "jsr:@std/encoding@1": "1.0.11"
+  },
+  "jsr": {
+    "@negrel/http-ece@0.7.0": {
+      "integrity": "068e61ba6f52da5454051a283cc19621607f8dd6e74d55c01bb365b8c6644076",
+      "dependencies": [
+        "jsr:@std/bytes",
+        "jsr:@std/encoding"
+      ]
+    },
+    "@negrel/webpush@0.5.0": {
+      "integrity": "919ed5bf4d676923667c5278093f36ffb2efe7fe2f155b6d32723ea3b73fa693",
+      "dependencies": [
+        "jsr:@negrel/http-ece",
+        "jsr:@std/bytes",
+        "jsr:@std/encoding"
+      ]
+    },
+    "@std/bytes@1.0.6": {
+      "integrity": "f6ac6adbd8ccd99314045f5703e23af0a68d7f7e58364b47d2c7f408aeb5820a"
+    },
+    "@std/encoding@1.0.11": {
+      "integrity": "e7cef2f0b3153bccc17431e7c864a1de03a4b6d9647389c43e08aaa775d37385"
+    }
+  },
+  "workspace": {
+    "packageJson": {
+      "dependencies": [
+        "npm:@electric-sql/pglite@~0.6.1",
+        "npm:@types/node@24",
+        "npm:deno@^2.9.6",
+        "npm:typescript@~5.9.3",
+        "npm:vitest@^5.1.2"
+      ]
+    },
+    "members": {
+      "web": {
+        "packageJson": {
+          "dependencies": [
+            "npm:@eslint/js@^10.0.1",
+            "npm:@supabase/supabase-js@^2.119.2",
+            "npm:@tanstack/react-query@^5.108.4",
+            "npm:@testing-library/jest-dom@8",
+            "npm:@testing-library/react@^16.3.3",
+            "npm:@testing-library/user-event@^14.6.13",
+            "npm:@types/react-dom@^19.3.0",
+            "npm:@types/react@^19.3.3",
+            "npm:@vite-pwa/assets-generator@2",
+            "npm:@vitejs/plugin-react@^6.3.0",
+            "npm:eslint-plugin-react-hooks@^7.1.1",
+            "npm:eslint@^10.16.0",
+            "npm:globals@^17.14.0",
+            "npm:jsdom@^31.0.1",
+            "npm:lucide-react@^1.85.0",
+            "npm:react-dom@^19.3.1",
+            "npm:react-router@^8.5.3",
+            "npm:react@^19.3.1",
+            "npm:recharts@^3.11.3",
+            "npm:typescript-eslint@^8.74.0",
+            "npm:typescript@~5.9.3",
+            "npm:vite-plugin-pwa@2",
+            "npm:vite@^8.4.0",
+            "npm:vitest@^5.1.2",
+            "npm:workbox-precaching@^7.4.1",
+            "npm:workbox-routing@^7.4.1",
+            "npm:workbox-window@^7.4.1"
+          ]
+        }
+      }
+    }
+  }
+}

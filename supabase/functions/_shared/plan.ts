@@ -1,0 +1,193 @@
+// Next-day meal planning for one person or a whole household.
+// The AI chooses dishes and rough quantities; code then removes anything that
+// breaks an allergy or diet, computes nutrition from the food table, and
+// rescales portions to each person's targets (core/planner.ts).
+import { z } from "zod";
+import { checkBudget, SAFETY_RULES, structured } from "./ai.ts";
+import type { Effort } from "./ai.ts";
+import { contextText, FOOD_CATALOG, loadFoods, memberContext } from "./health.ts";
+import type { MemberContext } from "./health.ts";
+import { balancePlan, MEAL_SLOTS, validatePlan } from "./core/planner.ts";
+import type { DayPlan, MemberTarget } from "./core/planner.ts";
+import { foodConflicts } from "./core/safety.ts";
+import { roundNutrients } from "./core/nutrition.ts";
+import { weekdayOf } from "./core/time.ts";
+import { HttpError } from "./http.ts";
+import { hasConsent } from "./supabase.ts";
+import type { Admin } from "./supabase.ts";
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export const PLAN_SYSTEM = `You are the meal-planning engine of Aahara, a personal nutrition app for people in India, mainly Telangana and South Indian home cooking. You plan one day of meals.
+
+How to plan:
+- Practical, affordable home-made Indian and South Indian food: idli, dosa, pesarattu, upma, pongal, poha, rice with pappu / sambar / rasam / curd, jonna rotte, ragi, millets, chapati, seasonal vegetables and fruit, and eggs, chicken or fish where the diet allows. No expensive imported or "diet" products. No supplements.
+- Shared household: cook once where possible. Each dish has one portion per person, sized to that person's targets. A person may have no portion of a dish that does not suit them (for example a vegetarian and a chicken curry); give them an alternative in the same meal.
+- Fit each person's routine: breakfast before work, a lunchbox that travels well if they eat lunch at work, a light dinner 2-3 hours before sleep. Use 5-7 eating occasions (early tea/water, breakfast, mid-morning, lunch, evening snack, dinner; bedtime is optional).
+- Aim for each person's calories within ±5%, protein at or above target, fibre at or above target, cooking oil plus ghee about 3-4 teaspoons per person for the whole day, added sugar no more than 1-2 teaspoons. The app rescales staple portions afterwards, so focus on good choices and sensible proportions rather than exact arithmetic.
+- Respect allergies and diet type strictly. Use the medical context to choose foods, never to treat: low HDL → more fish, nuts, fibre, fewer refined carbs and fried foods; raised HbA1c or glucose → lower glycaemic load and measured rice; low haemoglobin or ferritin → iron-rich foods with vitamin C; high uric acid → avoid organ meats and very large protein loads.
+- Use yesterday's intake, activity and sleep. After an active day or short sleep, keep hunger in check with protein and fibre. Never "make up" for overeating by planning below the calorie floor.
+- Vary dishes from the last 7 days.
+- Use ONLY food_key values from the catalogue below, or custom foods listed in the request. Amounts are grams for "100 g" foods, millilitres for "100 ml" foods and a number of pieces for "piece" foods. Build home-cooked dishes from raw ingredients (pesarattu = moong_whole + oil + onion; dal = toor_dal + tomato + oil). Piece items such as idli, dosa, phulka, jowar_roti and egg are fine. Model tea or coffee as milk_toned + sugar if the person drinks it.
+- Every meal gets a short, practical "swap": a cheaper or quicker alternative with similar nutrition.
+- serving_hint is a kitchen measure, e.g. "1 katori (150 ml)", "2 medium", "3 phulkas".
+- rationale: one to three short sentences, in plain language, on what you adjusted for today and why.
+
+${SAFETY_RULES}
+
+Food catalogue (key | name | nutrition | category | diet | allergens):
+${FOOD_CATALOG}`;
+
+function planSchema(labels: [string, ...string[]]) {
+  return z.object({
+    rationale: z.string(),
+    meals: z.array(z.object({
+      slot: z.enum(MEAL_SLOTS),
+      time: z.string().describe("Local time, HH:MM"),
+      title: z.string(),
+      swap: z.string(),
+      dishes: z.array(z.object({
+        name: z.string(),
+        notes: z.string().nullable(),
+        portions: z.array(z.object({
+          person: z.enum(labels),
+          serving_hint: z.string().nullable(),
+          ingredients: z.array(z.object({ food_key: z.string(), amount: z.number() })),
+        })),
+      })),
+    })),
+  });
+}
+
+export interface PlanRequest {
+  memberIds: string[];
+  ownerId: string;
+  householdId: string | null;
+  date: string;
+  origin: "agent" | "user";
+  notes?: string | null;
+  availableIngredients?: string | null;
+}
+
+export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ planId: string; members: string[]; warnings: string[] }> {
+  // Only people who consented to AI processing and finished onboarding are planned for.
+  const eligible: string[] = [];
+  for (const id of req.memberIds) {
+    const { data: prof } = await a.from("profiles").select("onboarded_at").eq("id", id).maybeSingle();
+    if (prof?.onboarded_at && (await hasConsent(a, id, "ai_processing"))) eligible.push(id);
+  }
+  if (!eligible.length) throw new HttpError(403, "Nobody in this plan has turned on AI planning.", "consent_ai_processing");
+  for (const id of eligible) await checkBudget(a, id);
+
+  const labels = ["A", "B", "C", "D"].slice(0, eligible.length) as [string, ...string[]];
+  const contexts: MemberContext[] = [];
+  for (let i = 0; i < eligible.length; i++) contexts.push(await memberContext(a, eligible[i], req.date, labels[i]));
+  const foods = await loadFoods(a, eligible);
+  const custom = [...foods.values()].filter((f) => f.key.startsWith("u_"));
+
+  const content = [
+    `Plan the meals for ${WEEKDAYS[weekdayOf(req.date)]}, ${req.date}, for ${eligible.length === 1 ? "one person" : `${eligible.length} people who live together and want to share meals where it suits both`}.`,
+    ...contexts.map(contextText),
+    custom.length ? `Custom foods (per 100 g unless "pc"): ${custom.map((f) => `${f.key} | ${f.name} | P ${f.protein_g} C ${f.carbs_g} F ${f.fat_g} fibre ${f.fibre_g} | ${f.unit}`).join("; ")}` : "",
+    req.notes ? `Requests from the household: ${req.notes.slice(0, 600)}` : "",
+    req.availableIngredients ? `Ingredients at home to use up: ${req.availableIngredients.slice(0, 600)}` : "",
+  ].filter(Boolean).join("\n\n");
+
+  const { data, model } = await structured({
+    admin: a,
+    task: "daily_plan",
+    billTo: eligible,
+    system: PLAN_SYSTEM,
+    content,
+    schema: planSchema(labels),
+    // Lower to "low" on the Supabase free plan if plans hit the 150-second function limit.
+    effort: (Deno.env.get("AI_EFFORT_PLAN") as Effort) || "medium",
+    maxTokens: 16000,
+  });
+
+  // Map labels to people and drop anything unsafe or unknown.
+  const warnings: string[] = [];
+  const labelToId = new Map(labels.map((l, i) => [l, eligible[i]]));
+  const plan: DayPlan = {
+    rationale: data.rationale,
+    meals: data.meals.map((m) => ({
+      slot: m.slot,
+      time: /^\d{2}:\d{2}$/.test(m.time) ? m.time : "12:00",
+      title: m.title,
+      swap: m.swap,
+      dishes: m.dishes.map((d) => ({
+        name: d.name,
+        notes: d.notes,
+        portions: d.portions.map((p) => ({
+          member_id: labelToId.get(p.person) ?? "",
+          serving_hint: p.serving_hint,
+          ingredients: p.ingredients.filter((i) => {
+            if (!foods.has(i.food_key)) {
+              warnings.push(`Removed unknown food "${i.food_key}" from ${d.name}.`);
+              return false;
+            }
+            return i.amount > 0 && i.amount < 2000;
+          }),
+        })),
+      })),
+    })),
+  };
+
+  for (const ctx of contexts) {
+    const keys = plan.meals.flatMap((m) => m.dishes.flatMap((d) => d.portions.filter((p) => p.member_id === ctx.id).flatMap((p) => p.ingredients.map((i) => i.food_key))));
+    const conflicts = foodConflicts(keys, foods, { allergies: ctx.profile.allergies, diet: ctx.profile.diet_type });
+    if (!conflicts.length) continue;
+    const bad = new Set(conflicts.map((c) => c.food_key));
+    for (const m of plan.meals) for (const d of m.dishes) for (const p of d.portions) {
+      if (p.member_id === ctx.id) p.ingredients = p.ingredients.filter((i) => !bad.has(i.food_key));
+    }
+    warnings.push(...conflicts.map((c) => `Removed ${foods.get(c.food_key)?.name ?? c.food_key} for ${ctx.profile.display_name}: ${c.reason}.`));
+  }
+  for (const m of plan.meals) {
+    for (const d of m.dishes) d.portions = d.portions.filter((p) => p.member_id && p.ingredients.length);
+    m.dishes = m.dishes.filter((d) => d.portions.length);
+  }
+  plan.meals = plan.meals.filter((m) => m.dishes.length).sort((x, y) => x.time.localeCompare(y.time));
+
+  const errors = validatePlan(plan, foods, eligible).filter((i) => i.level === "error");
+  if (errors.length) throw new HttpError(502, `Generated plan failed checks: ${errors.map((e) => e.message).join("; ")}`, "plan_invalid");
+
+  const targets: MemberTarget[] = contexts.map((c) => ({
+    member_id: c.id,
+    kcal: c.targets.targets.kcal,
+    protein_g: c.targets.targets.protein_g,
+    fibre_g: c.targets.targets.fibre_g,
+    kcal_floor: c.targets.floor,
+  }));
+  const balanced = balancePlan(plan, foods, targets);
+  const memberTotals: Record<string, unknown> = {};
+  for (const c of contexts) {
+    const r = balanced.report[c.id];
+    memberTotals[c.id] = {
+      name: c.profile.display_name,
+      totals: roundNutrients(r.after),
+      target: c.targets.targets,
+      target_source: c.targets.source,
+      adjustments: r.changes,
+    };
+  }
+
+  const supersede = a.from("meal_plans").update({ status: "superseded" }).eq("plan_date", req.date).eq("status", "ready");
+  const { error: supErr } = req.householdId
+    ? await supersede.eq("household_id", req.householdId)
+    : await supersede.is("household_id", null).eq("owner_id", req.ownerId);
+  if (supErr) throw supErr;
+  const { data: row, error } = await a.from("meal_plans").insert({
+    plan_date: req.date,
+    household_id: req.householdId,
+    owner_id: req.ownerId,
+    member_ids: eligible,
+    origin: req.origin,
+    content: balanced.plan,
+    member_totals: memberTotals,
+    rationale: plan.rationale,
+    model,
+  }).select("id").single();
+  if (error) throw error;
+  return { planId: row.id, members: eligible, warnings };
+}
