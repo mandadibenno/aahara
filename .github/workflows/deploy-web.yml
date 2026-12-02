@@ -55,6 +55,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
+          # .well-known/assetlinks.json lets the Android app open full-screen; .nojekyll keeps it served.
+          include-hidden-files: true
 
   deploy:
     needs: build
