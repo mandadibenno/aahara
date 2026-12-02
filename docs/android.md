@@ -1,4 +1,24 @@
-# Android companion: Ojas Sync
+# Ojas for Android
+
+The Android app (package ) is the Ojas web app in a **Trusted Web Activity**: the live site
+(https://app.pramodbenno.in) full-screen, with the same sign-in, notifications and offline support, so web updates reach
+the phone instantly. It also contains **watch sync** (Health Connect), opened from Settings → Devices or by long-pressing
+the app icon. Long-press also offers *Log food* and *Ask Ojas*.
+
+- **Install:** download  from https://github.com/mandadibenno/aahara/releases/latest on the phone and allow
+  installs from the browser when asked. New versions install over the old one.
+- **Release:** push a tag  (or run *Android app release* manually). CI builds, verifies the signature
+  against , and publishes the APK.
+- **Signing key:** PKCS#12 keystore stored as the , ,
+   and  repository secrets, with an offline backup kept by the owner.
+  Losing it means existing installs cannot be updated, only reinstalled.
+- **Site verification:**  must list the signing certificate's SHA-256. If it does
+  not match, Android shows the site with a browser address bar instead of full-screen.
+- **iPhone:** use Safari → Share → Add to Home Screen (full-screen, offline, notifications on iOS 16.4+). TestFlight
+  requires a paid Apple Developer Program membership.
+
+## Watch sync details
+
 
 Health Connect is an on-device Android API, so a website cannot read it. Ojas Sync is a small Android app that reads Health Connect and uploads to your Ojas backend. It covers:
 

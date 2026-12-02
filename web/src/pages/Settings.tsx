@@ -228,13 +228,14 @@ export function SettingsPage() {
 
       <Card title="Devices & watch sync">
         <div className="stack" id="devices">
-          <p className="small muted">Install <strong>Ojas Sync</strong> on your Android phone. It reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password.</p>
+          <p className="small muted">The <strong>Ojas Android app</strong> includes watch sync: it reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password. <a href="https://github.com/mandadibenno/aahara/releases/latest" target="_blank" rel="noopener">Download the Android app</a>.</p>
+          {/Android/i.test(navigator.userAgent) && <a className="btn secondary sm" href="aahara://sync"><Smartphone size={16} aria-hidden /> Open watch sync</a>}
           {pair ? (
             <Alert tone="good" title={`Pairing code: ${pair.code}`}>
               <div className="stack">
-                <span>Enter this in Ojas Sync within 10 minutes, with the server address below.</span>
+                <span>Enter this in Ojas watch sync within 10 minutes, with the server address below.</span>
                 <code className="xs" style={{ overflowWrap: "anywhere" }}>{config.supabaseUrl}</code>
-                <a className="btn secondary sm" href={`aahara://pair?server=${encodeURIComponent(config.supabaseUrl)}&code=${encodeURIComponent(pair.code)}`}><Smartphone size={16} aria-hidden /> Open Ojas Sync on this phone</a>
+                <a className="btn secondary sm" href={`aahara://pair?server=${encodeURIComponent(config.supabaseUrl)}&code=${encodeURIComponent(pair.code)}`}><Smartphone size={16} aria-hidden /> Pair this phone</a>
               </div>
             </Alert>
           ) : <Button variant="secondary" onClick={createPairCode} loading={busy === "pair"}><Smartphone size={16} aria-hidden /> Pair a phone</Button>}

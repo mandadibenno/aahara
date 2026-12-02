@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Ojas icon for these. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="log" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_log_short">
+        <intent android:action="android.intent.action.VIEW" android:data="https://app.pramodbenno.in/log"
+            android:targetPackage="com.aahara.sync" android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="ojas" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_ojas_short">
+        <intent android:action="android.intent.action.VIEW" android:data="https://app.pramodbenno.in/assistant"
+            android:targetPackage="com.aahara.sync" android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="sync" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_sync_short" android:shortcutLongLabel="@string/shortcut_sync_long">
+        <intent android:action="android.intent.action.VIEW" android:data="aahara://sync"
+            android:targetPackage="com.aahara.sync" android:targetClass="com.aahara.sync.MainActivity" />
+    </shortcut>
+</shortcuts>

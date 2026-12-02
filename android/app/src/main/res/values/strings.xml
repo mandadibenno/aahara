@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ojas Sync</string>
+    <string name="app_name">Ojas</string>
+    <string name="sync_name">Ojas watch sync</string>
+    <string name="app_url">https://app.pramodbenno.in/</string>
+    <!-- Lets the Trusted Web Activity verify the site; mirrors web/public/.well-known/assetlinks.json -->
+    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://app.pramodbenno.in\" } }]</string>
+    <string name="shortcut_sync_short">Watch sync</string>
+    <string name="shortcut_sync_long">Sync your watch data</string>
+    <string name="shortcut_log_short">Log food</string>
+    <string name="shortcut_ojas_short">Ask Ojas</string>
 </resources>

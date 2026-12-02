@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aahara.sync",
+      "sha256_cert_fingerprints": [
+        "A4:4F:13:A3:8E:25:74:BD:EE:F6:D2:63:C5:71:71:49:3C:91:8F:17:B5:E3:9D:9A:51:05:BB:DE:89:F2:4F:74"
+      ]
+    }
+  }
+]
