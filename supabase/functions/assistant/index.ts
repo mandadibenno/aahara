@@ -9,6 +9,8 @@ import type { Effort } from "../_shared/ai.ts";
 import { corsHeaders, HttpError, readJson, serve } from "../_shared/http.ts";
 import { requireConsent, requireUser } from "../_shared/supabase.ts";
 import { contextText, memberContext } from "../_shared/health.ts";
+import { hubFor } from "../_shared/context.ts";
+import type { Admin } from "../_shared/supabase.ts";
 import { localDate, localTime } from "../_shared/core/time.ts";
 
 const ASSISTANT_SYSTEM =
@@ -17,6 +19,8 @@ const ASSISTANT_SYSTEM =
 - Be specific to this person: use their numbers, foods, routine and goals. Prefer practical Indian and South Indian home food.
 - Be brief by default (under 150 words) unless asked for detail. Use short lists when they help.
 - Explain lab results in plain language when asked, but do not diagnose. For anything that needs a doctor, say so plainly.
+- Home awareness: the home hub's local camera AI tells you what it detected in approved shared areas (someone present, when, which room), whether cameras are live, and the person's current mode and places today. You never see video or images, and you cannot identify who someone is. When asked what is happening at home, report only these detections with their times, say clearly that they come from the camera's person detection, and never invent activities. If cameras are off, paused or not set up, say so.
+- Write plain text: no Markdown symbols like ** or #. Short lines and simple "- " bullets are fine.
 - If the user mentions symptoms such as chest pain, fainting, severe breathlessness, very high or low blood sugar, thoughts of self-harm, or disordered eating, put safety first and direct them to medical help.
 - Never advise changing prescribed medicines or doses.
 - When the user shares a lasting preference, routine, dislike, goal or feedback on plans, call the remember tool after writing your reply. Do not remember one-off details, and never remember something the user asks you to forget.
@@ -40,6 +44,41 @@ const rememberTool: Anthropic.Beta.BetaTool = {
   },
 };
 const MemoryInput = z.object({ kind: z.enum(["preference", "habit", "fact", "goal", "feedback", "health"]), content: z.string().min(3).max(500) });
+
+/** What the home hub's camera AI detected (labels and times only) plus mode and places today. */
+async function homeText(a: Admin, userId: string, tz: string, now: Date): Promise<string> {
+  const t = (iso: string) => localTime(new Date(iso), tz);
+  const lines: string[] = [];
+  const { data: uc } = await a.from("user_context").select("mode, mode_since").eq("user_id", userId).maybeSingle();
+  if (uc && uc.mode !== "none") lines.push(`Current mode: ${uc.mode}${uc.mode_since ? ` since ${t(uc.mode_since)}` : ""}.`);
+  const dayStart = new Date(now.getTime() - 18 * 3_600_000).toISOString();
+  const { data: visits } = await a.from("place_visits").select("arrived_at, departed_at, places(name)").eq("user_id", userId).gte("arrived_at", dayStart).order("arrived_at");
+  if (visits?.length) {
+    lines.push(`Places today: ${visits.map((v) => `${(v.places as unknown as { name: string } | null)?.name ?? "place"} ${t(v.arrived_at)}–${v.departed_at ? t(v.departed_at) : "now"}`).join("; ")}.`);
+  }
+  const hub = await hubFor(a, userId);
+  if (!hub) return [...lines, "Home cameras: not set up."].join("\n");
+  const [{ data: cams }, { data: hubRow }] = await Promise.all([
+    a.from("hub_devices").select("name, status, enabled, approved_area").eq("hub_id", hub.id).eq("kind", "camera"),
+    a.from("hubs").select("vision_paused, last_seen_at").eq("id", hub.id).single(),
+  ]);
+  const active = (cams ?? []).filter((c) => c.enabled && c.approved_area);
+  const online = !!hubRow?.last_seen_at && now.getTime() - Date.parse(hubRow.last_seen_at) < 3 * 60_000;
+  if (!active.length) return [...lines, "Home cameras: none switched on yet."].join("\n");
+  if (!online) return [...lines, "Home cameras: the home hub is offline right now, so there is no current information."].join("\n");
+  if (hubRow?.vision_paused) return [...lines, "Home cameras: camera AI is paused."].join("\n");
+  lines.push(`Home cameras (person detection only, approved areas): ${active.map((c) => `${c.name} ${c.status === "online" ? "live" : "not sending video"}`).join(", ")}.`);
+  const { data: ev } = await a.from("home_events").select("zone, started_at, ended_at").eq("hub_id", hub.id).eq("label", "person")
+    .gte("started_at", new Date(now.getTime() - 12 * 3_600_000).toISOString()).order("started_at", { ascending: false }).limit(12);
+  const ongoing = (ev ?? []).filter((e) => !e.ended_at && now.getTime() - Date.parse(e.started_at) < 2 * 3_600_000);
+  const room = (z: string | null) => (z ?? "home").replace(/_/g, " ");
+  lines.push(ongoing.length
+    ? `Right now: someone is being detected in ${[...new Set(ongoing.map((e) => room(e.zone)))].join(", ")} (since ${t(ongoing[ongoing.length - 1].started_at)}).`
+    : "Right now: no one is being detected by the cameras.");
+  if (ev?.length) lines.push(`Detections in the last 12 hours: ${ev.slice(0, 8).map((e) => `${room(e.zone)} ${t(e.started_at)}${e.ended_at ? `–${t(e.ended_at)}` : ""}`).join("; ")}.`);
+  else lines.push("No one was detected by the cameras in the last 12 hours.");
+  return lines.join("\n");
+}
 
 serve(async (req) => {
   const { user, admin: a } = await requireUser(req);
@@ -82,6 +121,7 @@ serve(async (req) => {
     plan?.content
       ? `Today's plan: ${(plan.content.meals ?? []).map((m: { time: string; title: string }) => `${m.time} ${m.title}`).join("; ")}.`
       : "No plan for today.",
+    await homeText(a, user.id, tz, now),
   ].join("\n");
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [

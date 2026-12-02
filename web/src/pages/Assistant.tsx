@@ -130,7 +130,7 @@ export function Assistant() {
           {messages.map((m, i) => m.role === "assistant" ? (
             <div key={i} className="msg-row">
               <Orb size={28} state={streaming && i === messages.length - 1 ? "thinking" : "still"} />
-              <div className="bubble assistant">{m.content || (streaming && i === messages.length - 1 ? <span className="typing" aria-label="Ojas is thinking"><i /><i /><i /></span> : "")}</div>
+              <div className="bubble assistant">{m.content ? <RichText text={m.content} /> : (streaming && i === messages.length - 1 ? <span className="typing" aria-label="Ojas is thinking"><i /><i /><i /></span> : "")}</div>
             </div>
           ) : (
             <div key={i} className="bubble user">{m.content}</div>
@@ -165,5 +165,23 @@ export function Assistant() {
         </div>
       </Sheet>
     </div>
+  );
+}
+
+/** Renders **bold** and "# heading" markers from the model as text styling (no HTML injection). */
+function RichText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split("\n").map((line, i) => {
+        const clean = line.replace(/^#{1,6}\s+/, "");
+        const parts = clean.split(/(\*\*[^*]+\*\*)/g);
+        return (
+          <span key={i}>
+            {i > 0 && "\n"}
+            {parts.map((p, j) => (p.startsWith("**") && p.endsWith("**") && p.length > 4 ? <strong key={j}>{p.slice(2, -2)}</strong> : p.replace(/\*\*/g, "")))}
+          </span>
+        );
+      })}
+    </>
   );
 }
