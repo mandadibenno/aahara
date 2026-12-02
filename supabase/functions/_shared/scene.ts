@@ -33,6 +33,7 @@ export async function describeSnapshot(a: Admin, userId: string, imageB64: strin
     schema: Scene,
     effort: "low",
     maxTokens: 2000,
+    fast: true,
   });
   return { people: data.people, description: data.description.trim().slice(0, 500), activities: data.activities.slice(0, 5) };
 }

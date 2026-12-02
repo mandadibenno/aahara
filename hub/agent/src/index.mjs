@@ -56,7 +56,7 @@ async function cloud(action, body = {}, token = state().token) {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(PUBLISHABLE_KEY ? { apikey: PUBLISHABLE_KEY } : {}) },
     body: JSON.stringify({ action, ...body }),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(action === "presence_image" || action === "look_image" ? 90_000 : 20_000),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(json.error ?? `HTTP ${res.status}`), { status: res.status });
@@ -379,21 +379,29 @@ async function presenceCheck(camera) {
   if (!settings?.scene_ai || !settings.vision.allowed) return;
   if (!settings.cameras.some((c) => c.external_id === camera)) return;
   const prev = lastCheck.get(camera);
-  // Someone was just seen: wait longer before asking again (they are probably still there).
-  const gap = (prev?.people ? 3 : 1) * PRESENCE_GAP_S * 1000;
-  if (prev && Date.now() - prev.at < gap) return;
+  // Someone was just seen: wait longer (they are probably still there). Constant motion with an empty
+  // room (a TV, light changes) backs off 3 -> 6 -> 12 -> 24 minutes so it doesn't use up Gemini's quota.
+  const gap = (prev?.people ? 3 : 2 ** Math.min(prev?.empties ?? 0, 3)) * PRESENCE_GAP_S * 1000;
+  if (prev?.failedAt && Date.now() - prev.failedAt < 45_000) return; // Gemini was busy: retry soon
+  if (prev?.at && Date.now() - prev.at < gap) return;
   if (daily.day !== today()) daily = { day: today(), count: 0 };
   if (daily.count >= PRESENCE_DAILY_CAP) return;
-  lastCheck.set(camera, { at: Date.now(), people: prev?.people ?? 0 });
+  lastCheck.set(camera, { ...prev, at: Date.now(), people: prev?.people ?? 0 });
   daily.count++;
   try {
     const snap = await fetch(`${FRIGATE}/api/${camera}/latest.jpg?height=480`, { signal: AbortSignal.timeout(15_000) });
     if (!snap.ok) throw new Error(`snapshot ${snap.status}`);
     const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
     const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString() });
-    lastCheck.set(camera, { at: Date.now(), people: r.people ?? 0 });
-    log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people`);
-  } catch (e) { log("presence check failed:", e.message); }
+    const people = r.people ?? 0;
+    lastCheck.set(camera, { at: Date.now(), people, empties: people ? 0 : (prev?.empties ?? 0) + 1 });
+    log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people. ${r.description ?? ""}`);
+  } catch (e) {
+    // Not counted as a check: retry in 45 s rather than waiting the full gap.
+    lastCheck.set(camera, { ...(prev ?? {}), failedAt: Date.now() });
+    daily.count--;
+    log("presence check failed:", e.message);
+  }
 }
 
 function startMqtt() {
@@ -402,8 +410,26 @@ function startMqtt() {
   mqttClient.on("error", (e) => log("MQTT error", e.message));
   mqttClient.on("message", (topic, payload) => {
     const m = topic.match(/^frigate\/([^/]+)\/motion$/);
-    if (m && payload.toString() === "ON") void presenceCheck(m[1]);
+    if (m && payload.toString() === "ON") {
+      // Fresh movement after a quiet spell: forget the empty-room back-off.
+      const prev = lastCheck.get(m[1]);
+      if (prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
+      void presenceCheck(m[1]);
+    }
   });
+}
+
+/** Frigate sends "motion ON" only when movement starts. If it never stops (TV, lights), check the
+ *  recordings' motion scores instead, so people walking in are still noticed. */
+async function motionOnce() {
+  if (!settings?.scene_ai || !settings.vision.allowed) return;
+  const now = Math.floor(Date.now() / 1000);
+  for (const c of settings.cameras) {
+    const res = await fetch(`${FRIGATE}/api/${c.external_id}/recordings?after=${now - 45}&before=${now}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!res?.ok) continue;
+    const segs = await res.json().catch(() => []);
+    if (Array.isArray(segs) && segs.some((x) => (x.motion ?? 0) > 0)) await presenceCheck(c.external_id);
+  }
 }
 async function flushEvents() {
   if (!pending.length) return;
@@ -502,6 +528,7 @@ async function main() {
   loop("sync", 60_000, syncOnce);
   loop("announce", 8_000, async () => { await announceOnce(); if (night() && !coachRuns.size) await sleep(22_000); });
   loop("events", 5_000, flushEvents);
+  loop("motion", 20_000, motionOnce);
   loop("coach", 2_000, coachOnce);
 }
 

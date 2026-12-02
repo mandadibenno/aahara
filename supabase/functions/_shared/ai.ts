@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 import { env, HttpError } from "./http.ts";
-import { BLOCKED, GeminiError, geminiHttpError, geminiModels, generate, jsonSchema, systemInstruction, textOf, toParts, usageOf } from "./gemini.ts";
+import { BLOCKED, GeminiError, geminiFastModels, geminiHttpError, geminiModels, generate, jsonSchema, systemInstruction, textOf, toParts, usageOf } from "./gemini.ts";
 import type { Admin } from "./supabase.ts";
 
 export type Effort = "low" | "medium" | "high";
@@ -92,6 +92,8 @@ export interface StructuredRequest<S extends z.ZodType> {
   schema: S;
   effort: Effort;
   maxTokens?: number;
+  /** Quick, time-critical calls (camera checks): fast Gemini models only, give up within ~30 s. */
+  fast?: boolean;
 }
 
 /** One structured-output call. Throws HttpError with a user-facing message on refusal or malformed output. */
@@ -146,7 +148,7 @@ async function structuredGemini<S extends z.ZodType>(r: StructuredRequest<S>): P
   for (let attempt = 0; attempt < 2; attempt++) {
     let res;
     try {
-      res = await generate(body);
+      res = await generate(body, r.fast ? { models: geminiFastModels(), quick: true } : undefined);
     } catch (e) {
       throw toHttpError(e);
     }

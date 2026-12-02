@@ -10,7 +10,14 @@ const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 /** GEMINI_MODEL may be a comma-separated list, tried in order. */
 export function geminiModels(): string[] {
-  const list = (Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview,gemini-flash-latest,gemini-3.1-flash-lite")
+  const list = (Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview,gemini-flash-latest,gemini-3.1-flash-lite,gemini-flash-lite-latest")
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  return [...new Set(list)];
+}
+
+/** Light models for quick image checks; they stay available when the big ones are overloaded. */
+export function geminiFastModels(): string[] {
+  const list = (Deno.env.get("GEMINI_FAST_MODEL") || "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-flash-latest")
     .split(",").map((s) => s.trim()).filter(Boolean);
   return [...new Set(list)];
 }
@@ -70,14 +77,21 @@ export interface GenResponse {
   modelVersion?: string;
 }
 
-const RETRY_NEXT = new Set([404, 429, 503]);
+const RETRY_NEXT = new Set([404, 429, 500, 503]);
 
 /** POSTs to each model in turn until one accepts the request. Returns the open Response. */
-async function post(method: "generateContent" | "streamGenerateContent", body: unknown): Promise<{ res: Response; model: string }> {
+type PostOptions = { models?: string[]; quick?: boolean };
+async function post(method: "generateContent" | "streamGenerateContent", body: unknown, opts: PostOptions = {}): Promise<{ res: Response; model: string }> {
   // Tolerate stray whitespace or quotes from pasting the key into a shell.
   const key = env("GEMINI_API_KEY").trim().replace(/^["']|["']$/g, "");
   let last: GeminiError | null = null;
-  for (const model of geminiModels()) {
+  // Two rounds: if every model was busy (500/503), wait a moment and try the list once more.
+  for (let round = 0; round < (opts.quick ? 1 : 2); round++) {
+  if (round === 1) {
+    if (!last || ![500, 503].includes(last.status)) break;
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  for (const model of opts.models ?? geminiModels()) {
     const url = `${BASE}/${encodeURIComponent(model)}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
     let res: Response;
     try {
@@ -85,7 +99,7 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(180_000),
+        signal: AbortSignal.timeout(opts.quick ? 20_000 : 180_000),
       });
     } catch (e) {
       last = new GeminiError(0, e instanceof Error ? e.message : String(e));
@@ -102,6 +116,7 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
     if (/api key/i.test(msg)) last = new GeminiError(401, msg); // Google reports a bad key as 400
     if (!RETRY_NEXT.has(res.status)) break;
   }
+  }
   throw last ?? new GeminiError(500, "No Gemini model configured.");
 }
 
@@ -109,8 +124,8 @@ export function systemInstruction(texts: string[]) {
   return { parts: texts.filter(Boolean).map((text) => ({ text })) };
 }
 
-export async function generate(body: Record<string, unknown>): Promise<{ data: GenResponse; model: string }> {
-  const { res, model } = await post("generateContent", body);
+export async function generate(body: Record<string, unknown>, opts?: PostOptions): Promise<{ data: GenResponse; model: string }> {
+  const { res, model } = await post("generateContent", body, opts);
   const data = await res.json() as GenResponse;
   return { data, model: data.modelVersion || model };
 }
@@ -166,5 +181,6 @@ export function geminiHttpError(e: GeminiError): HttpError {
   }
   if (e.status === 400) return new HttpError(502, "The AI could not process this request.", "ai_bad_request");
   if (e.status === 0) return new HttpError(503, "Could not reach the AI service. Please try again.", "ai_connection");
+  if (e.status === 503 || e.status === 500) return new HttpError(503, "Google Gemini is very busy right now. Please try again in a minute.", "ai_busy");
   return new HttpError(502, "The AI service had a problem. Please try again.", "ai_error");
 }

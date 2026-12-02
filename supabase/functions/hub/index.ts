@@ -214,7 +214,7 @@ serve(async (req) => {
         }, { onConflict: "hub_id,external_id" });
         for (const uid of await members(a, h)) await handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined });
       }
-      return json(req, { people: r.people });
+      return json(req, { people: r.people, description: r.description });
     }
 
     case "vision_result": {
