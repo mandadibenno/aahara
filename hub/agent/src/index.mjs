@@ -33,6 +33,7 @@ const PUBLIC_URL = env("HUB_PUBLIC_URL", "") || null;
 const APP_ORIGIN = env("APP_ORIGIN", "https://app.pramodbenno.in");
 const PORT = Number(env("PORT", "8790"));
 const CAMERAS_FILE = `${DATA}/cameras.yaml`;
+const VERIFIED_FILE = `${DATA}/verified.json`;
 const STATE_FILE = `${DATA}/hub.json`;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -160,7 +161,8 @@ async function writeFrigateConfig() {
   const recordOn = !rec.paused && rec.mode !== "off" && visionOn;
   const next = {
     mqtt: { enabled: true, host: "mqtt", port: 1883 },
-    ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia") },
+    // Video only: no audio is recorded (privacy, and avoids audio transcoding errors on cheap cameras).
+    ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia"), output_args: { record: "preset-record-generic" } },
     detectors: current.detectors ?? { cpu1: { type: "cpu" } },
     objects: { track: ["person"] },
     snapshots: { enabled: false },
@@ -180,17 +182,21 @@ async function writeFrigateConfig() {
   if (!next.version) delete next.version;
   for (const c of cams) {
     if (!approved.has(c.id)) continue;
+    const single = c.sub === c.main; // camera has one usable stream: one connection serves both roles
     next.go2rtc.streams[c.id] = [c.main];
-    next.go2rtc.streams[`${c.id}_sub`] = [c.sub];
+    if (!single) next.go2rtc.streams[`${c.id}_sub`] = [c.sub];
     const prev = current.cameras?.[c.id] ?? {};
     next.cameras[c.id] = {
       ffmpeg: {
-        inputs: [
-          { path: `rtsp://127.0.0.1:8554/${c.id}${rec.quality === "sub" ? "_sub" : ""}`, input_args: "preset-rtsp-restream", roles: ["record"] },
-          { path: `rtsp://127.0.0.1:8554/${c.id}_sub`, input_args: "preset-rtsp-restream", roles: ["detect"] },
-        ],
+        inputs: single
+          ? [{ path: `rtsp://127.0.0.1:8554/${c.id}`, input_args: "preset-rtsp-restream", roles: ["detect", "record"] }]
+          : [
+            { path: `rtsp://127.0.0.1:8554/${c.id}${rec.quality === "sub" ? "_sub" : ""}`, input_args: "preset-rtsp-restream", roles: ["record"] },
+            { path: `rtsp://127.0.0.1:8554/${c.id}_sub`, input_args: "preset-rtsp-restream", roles: ["detect"] },
+          ],
       },
-      detect: { enabled: visionOn },
+      // Detection runs on a scaled-down picture (16:9) at 5 fps, whatever the camera's resolution.
+      detect: { enabled: visionOn, width: 1280, height: 720, fps: 5 },
       record: { enabled: recordOn },
       // Zones and privacy masks drawn in Frigate's UI are kept.
       ...(prev.zones ? { zones: prev.zones } : {}),
@@ -242,12 +248,35 @@ async function reachable(url, headers = {}) {
 }
 
 let storageCache = { at: 0, value: null };
+/** Cameras that once passed the stream check stay verified, so a busy or briefly offline camera isn't dropped from recording. */
+function verified() { try { return JSON.parse(fs.readFileSync(VERIFIED_FILE, "utf8")); } catch { return {}; } }
+function markVerified(id, note) { const v = verified(); v[id] = { note, at: new Date().toISOString() }; fs.writeFileSync(VERIFIED_FILE, JSON.stringify(v, null, 2)); }
+
+async function frigateCameraStats() {
+  try { return (await (await fetch(`${FRIGATE}/api/stats`, { signal: AbortSignal.timeout(8000) })).json()).cameras ?? {}; } catch { return null; }
+}
+
 async function syncOnce() {
   const cams = localCameras();
   const devices = [];
+  const inFrigate = new Set((settings?.cameras ?? []).map((c) => c.external_id));
+  const stats = inFrigate.size ? await frigateCameraStats() : null;
+  const ok = verified();
   for (const c of cams) {
+    if (inFrigate.has(c.id) && stats && stats[c.id]) {
+      // Already streaming into Frigate: read its health instead of opening another connection
+      // (many Wi-Fi cameras allow only one or two viewers).
+      const fps = Number(stats[c.id].camera_fps ?? 0);
+      devices.push({ kind: "camera", external_id: c.id, name: c.name, status: fps > 0 ? "online" : "offline", compatible: true,
+        compatibility_note: fps > 0 ? `${ok[c.id]?.note ?? "Streaming"} · live ${fps.toFixed(0)} fps` : "Not sending video right now (Frigate is retrying)", capabilities: { room: c.room } });
+      continue;
+    }
     const p = await probe(c);
-    devices.push({ kind: "camera", external_id: c.id, name: c.name, status: p.status, compatible: p.compatible, compatibility_note: p.note, capabilities: { room: c.room } });
+    if (p.compatible) markVerified(c.id, p.note);
+    const known = ok[c.id];
+    devices.push({ kind: "camera", external_id: c.id, name: c.name,
+      status: p.status, compatible: p.compatible || !!known,
+      compatibility_note: p.compatible ? p.note : known ? `${known.note} · ${p.note.toLowerCase()}` : p.note, capabilities: { room: c.room } });
   }
   devices.push(...(await haSpeakers()), ...(await vmSpeakers()));
   if (Date.now() - storageCache.at > 10 * 60_000) storageCache = { at: Date.now(), value: await storage() };
