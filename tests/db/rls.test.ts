@@ -247,6 +247,45 @@ describe("wellness activities", () => {
   });
 });
 
+describe("location, hub and automations", () => {
+  let office = "";
+  it("keeps places and visits private, even from a partner who shares everything else", async () => {
+    office = (await asUser(db, P, () => rows<{ id: string }>("insert into public.places (user_id, name, kind, lat, lng) values ($1, 'Office', 'office', 17.44, 78.38) returning id", [P])))[0].id;
+    await asUser(db, P, () => rows("insert into public.place_visits (user_id, place_id, arrived_at, source) values ($1, $2, now() - interval '2 hours', 'manual')", [P, office]));
+    expect(await asUser(db, N, () => rows("select * from public.places where user_id = $1", [P]))).toHaveLength(0);
+    expect(await asUser(db, N, () => rows("select * from public.place_visits where user_id = $1", [P]))).toHaveLength(0);
+    const t = await asUser(db, P, () => rows<{ name: string; visits: number }>("select name, visits::int as visits from public.place_time(now() - interval '1 day', now())"));
+    expect(t).toEqual([{ name: "Office", visits: 1 }]);
+  });
+  it("does not let anyone forge geofence visits or use someone else's place", async () => {
+    await expect(asUser(db, P, () => rows("insert into public.place_visits (user_id, place_id, arrived_at, source) values ($1, $2, now(), 'geofence')", [P, office]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(db, N, () => rows("insert into public.place_visits (user_id, place_id, arrived_at, source) values ($1, $2, now(), 'manual')", [N, office]))).rejects.toThrow(/row-level security/);
+  });
+  it("lets people pause tracking but not set their own mode", async () => {
+    await asUser(db, P, () => rows("insert into public.user_context (user_id) values ($1)", [P]));
+    await asUser(db, P, () => rows("update public.user_context set location_paused = true where user_id = $1", [P]));
+    await expect(asUser(db, P, () => rows("update public.user_context set mode = 'gym' where user_id = $1", [P]))).rejects.toThrow(/permission denied/);
+    expect((await rows<{ location_paused: boolean; mode: string }>("select location_paused, mode from public.user_context where user_id = $1", [P]))[0]).toEqual({ location_paused: true, mode: "none" });
+  });
+  it("shows the home hub only to its household, and only lets members change safe settings", async () => {
+    const household = (await rows<{ household_id: string }>("select household_id from public.household_members where user_id = $1", [N]))[0].household_id;
+    const hub = (await rows<{ id: string }>("insert into public.hubs (owner_id, household_id, token_hash) values ($1, $2, 'h') returning id", [N, household]))[0].id;
+    await rows("insert into public.hub_devices (hub_id, kind, external_id, name, compatible) values ($1, 'camera', 'living', 'Living room', true)", [hub]);
+    expect(await asUser(db, P, () => rows("select id from public.hubs"))).toHaveLength(1);
+    expect(await asUser(db, S, () => rows("select id from public.hubs"))).toHaveLength(0);
+    await asUser(db, P, () => rows("update public.hubs set vision_paused = true where id = $1", [hub]));
+    await expect(asUser(db, P, () => rows("update public.hubs set token_hash = 'stolen' where id = $1", [hub]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, P, () => rows("update public.hub_devices set compatible = true where hub_id = $1", [hub]))).rejects.toThrow(/permission denied/);
+    await asUser(db, P, () => rows("update public.hub_devices set enabled = true, approved_area = true where hub_id = $1", [hub]));
+    await expect(asUser(db, P, () => rows("insert into public.announcements (hub_id, text, source, dedupe_key) values ($1, 'hi', 'x', 'k')", [hub]))).rejects.toThrow(/permission denied|row-level security/);
+  });
+  it("keeps automation rules and their history personal", async () => {
+    await asUser(db, P, () => rows(`insert into public.automation_rules (user_id, name, trigger, actions) values ($1, 'Tea', '{"event":"schedule","at":"16:00"}', '[{"type":"notify","purpose":"hydration"}]')`, [P]));
+    expect(await asUser(db, N, () => rows("select * from public.automation_rules where user_id = $1", [P]))).toHaveLength(0);
+    await expect(asUser(db, N, () => rows(`insert into public.automation_rules (user_id, name, trigger, actions) values ($1, 'x', '{}', '[]')`, [P]))).rejects.toThrow(/row-level security/);
+  });
+});
+
 describe("account deletion", () => {
   it("removes every row that belongs to the person", async () => {
     await db.query("delete from auth.users where id = $1", [S]);

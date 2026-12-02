@@ -1,0 +1,392 @@
+// Ojas home hub agent. Runs on the always-on laptop next to Frigate, MQTT and Home Assistant.
+//
+// What it does
+//   - Pairs this laptop with Ojas, then syncs every minute: status in, settings out.
+//   - Checks each configured camera (ffprobe) and reports compatibility. Credentials never leave this machine.
+//   - Writes Frigate's camera config for approved, consented cameras only, keeping zones/masks drawn in Frigate's UI.
+//   - Applies pauses instantly over MQTT (recording, detection).
+//   - Forwards person detections (labels and times only, never images) to Ojas.
+//   - Speaks queued announcements through Alexa (Home Assistant Alexa Media Player or Voice Monkey).
+//   - Serves recordings to signed-in household members through a private HTTPS address (Tailscale Serve).
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import http from "node:http";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import mqtt from "mqtt";
+import YAML from "yaml";
+
+const run = promisify(execFile);
+const VERSION = "1.0.0";
+const env = (k, d) => process.env[k] ?? d;
+const SERVER = env("OJAS_SERVER", "").replace(/\/$/, "");
+const PUBLISHABLE_KEY = env("OJAS_PUBLISHABLE_KEY", "");
+const DATA = env("HUB_DATA", "/data");
+const FRIGATE = env("FRIGATE_URL", "http://frigate:5000");
+const FRIGATE_CONFIG = env("FRIGATE_CONFIG", "/frigate-config/config.yml");
+const MEDIA = env("MEDIA_DIR", "/media/frigate");
+const HA = env("HA_URL", "http://homeassistant:8123");
+const HA_TOKEN = env("HA_TOKEN", "");
+const VM_TOKEN = env("VOICEMONKEY_TOKEN", "");
+const VM_DEVICES = env("VOICEMONKEY_DEVICES", "").split(",").map((s) => s.trim()).filter(Boolean);
+const PUBLIC_URL = env("HUB_PUBLIC_URL", "") || null;
+const APP_ORIGIN = env("APP_ORIGIN", "https://app.pramodbenno.in");
+const PORT = Number(env("PORT", "8790"));
+const CAMERAS_FILE = `${DATA}/cameras.yaml`;
+const STATE_FILE = `${DATA}/hub.json`;
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- Cloud ----------
+function state() {
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, "utf8")); } catch { return {}; }
+}
+function saveState(s) {
+  fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2), { mode: 0o600 });
+}
+async function cloud(action, body = {}, token = state().token) {
+  const res = await fetch(`${SERVER}/functions/v1/hub`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(PUBLISHABLE_KEY ? { apikey: PUBLISHABLE_KEY } : {}) },
+    body: JSON.stringify({ action, ...body }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(json.error ?? `HTTP ${res.status}`), { status: res.status });
+  return json;
+}
+
+// ---------- Cameras (local list; credentials stay here) ----------
+function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "camera"; }
+function localCameras() {
+  if (!fs.existsSync(CAMERAS_FILE)) return [];
+  const doc = YAML.parse(fs.readFileSync(CAMERAS_FILE, "utf8")) ?? {};
+  return (doc.cameras ?? []).filter((c) => c?.name && c?.main).map((c) => ({ id: slug(c.id ?? c.name), name: c.name, room: c.room ?? "", main: c.main, sub: c.sub ?? c.main }));
+}
+
+/** Compatibility = we can actually open the stream and it is H.264/H.265 video. */
+const probeCache = new Map();
+async function probe(cam) {
+  const hit = probeCache.get(cam.id);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.result;
+  let result;
+  try {
+    const { stdout } = await run("ffprobe", ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0",
+      "-show_entries", "stream=codec_name,width,height,avg_frame_rate", "-of", "json", cam.sub], { timeout: 15_000 });
+    const s = JSON.parse(stdout).streams?.[0];
+    const ok = s && ["h264", "hevc"].includes(s.codec_name);
+    const [num, den] = String(s?.avg_frame_rate ?? "").split("/").map(Number); // "15/1"
+    const fps = num && den ? Math.round(num / den) : null;
+    result = { status: ok ? "online" : "incompatible", compatible: !!ok, note: s ? `${s.codec_name.toUpperCase()} ${s.width}×${s.height}${fps ? ` @ ${fps} fps` : ""}${ok ? "" : ": needs H.264 or H.265"}` : "No video stream" };
+  } catch (e) {
+    const msg = String(e.stderr || e.message || e);
+    result = { status: "offline", compatible: false, note: /401|Unauthorized/i.test(msg) ? "Wrong camera username or password" : /timed out|Connection refused|No route/i.test(msg) ? "Camera not reachable (is RTSP/ONVIF switched on in its app?)" : "Could not open the stream" };
+  }
+  probeCache.set(cam.id, { at: Date.now(), result });
+  return result;
+}
+
+// ---------- Speakers ----------
+async function haSpeakers() {
+  if (!HA_TOKEN) return [];
+  try {
+    const res = await fetch(`${HA}/api/states`, { headers: { Authorization: `Bearer ${HA_TOKEN}` }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return [];
+    const states = await res.json();
+    // Alexa Media Player's Echo entities carry a "last_called" attribute; other media players don't.
+    return states.filter((s) => s.entity_id.startsWith("media_player.") && "last_called" in (s.attributes ?? {}))
+      .map((s) => ({ kind: "speaker", external_id: s.entity_id, name: s.attributes?.friendly_name ?? s.entity_id, status: s.state === "unavailable" ? "offline" : "online", compatible: s.state !== "unavailable", compatibility_note: "Alexa Media Player" }));
+  } catch { return []; }
+}
+function vmSpeakers() {
+  return VM_TOKEN ? VM_DEVICES.map((d) => ({ kind: "speaker", external_id: d, name: d.replace(/[-_]/g, " "), status: "online", compatible: true, compatibility_note: "Voice Monkey device" })) : [];
+}
+
+async function speak(provider, speakers, text, lang) {
+  if (provider === "alexa_media") {
+    if (!HA_TOKEN) throw new Error("HA_TOKEN not set");
+    if (!speakers.length) throw new Error("no Echo enabled in Ojas");
+    const res = await fetch(`${HA}/api/services/notify/alexa_media`, {
+      method: "POST", headers: { Authorization: `Bearer ${HA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, target: speakers.map((s) => s.external_id), data: { type: "announce" } }), signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`Home Assistant ${res.status}`);
+    return;
+  }
+  if (provider === "voicemonkey") {
+    if (!VM_TOKEN) throw new Error("VOICEMONKEY_TOKEN not set");
+    const devices = speakers.map((s) => s.external_id);
+    if (!devices.length) throw new Error("no Voice Monkey device enabled in Ojas");
+    const res = await fetch("https://api-v3.voicemonkey.io/announce", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: VM_TOKEN, device: devices.length === 1 ? devices[0] : devices, speech: text, ...(lang === "hi" ? { language: "hi-IN" } : {}) }), signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`Voice Monkey ${res.status}`);
+    return;
+  }
+  throw new Error("No Alexa voice chosen in Ojas");
+}
+
+// ---------- Frigate config (approved cameras only) ----------
+let settings = null; // last sync response
+let mqttClient = null;
+
+async function writeFrigateConfig() {
+  if (!settings) return false;
+  const cams = localCameras();
+  const approved = new Set(settings.cameras.map((c) => c.external_id));
+  const current = fs.existsSync(FRIGATE_CONFIG) ? YAML.parse(fs.readFileSync(FRIGATE_CONFIG, "utf8")) ?? {} : {};
+  const visionOn = settings.vision.allowed;
+  const rec = settings.recording;
+  const recordOn = !rec.paused && rec.mode !== "off" && visionOn;
+  const next = {
+    mqtt: { enabled: true, host: "mqtt", port: 1883 },
+    ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia") },
+    detectors: current.detectors ?? { cpu1: { type: "cpu" } },
+    objects: { track: ["person"] },
+    snapshots: { enabled: false },
+    // Frigate 0.18 retention: Frigate deletes anything older on its own (rolling window).
+    record: {
+      enabled: recordOn,
+      continuous: { days: rec.mode === "continuous" ? rec.retain_days : 0 },
+      motion: { days: 0 },
+      alerts: { retain: { days: rec.retain_days, mode: "motion" } },
+      detections: { retain: { days: rec.retain_days, mode: "motion" } },
+    },
+    go2rtc: { streams: {} },
+    cameras: {},
+    ...(current.model ? { model: current.model } : {}),
+    version: current.version,
+  };
+  if (!next.version) delete next.version;
+  for (const c of cams) {
+    if (!approved.has(c.id)) continue;
+    next.go2rtc.streams[c.id] = [c.main];
+    next.go2rtc.streams[`${c.id}_sub`] = [c.sub];
+    const prev = current.cameras?.[c.id] ?? {};
+    next.cameras[c.id] = {
+      ffmpeg: {
+        inputs: [
+          { path: `rtsp://127.0.0.1:8554/${c.id}${rec.quality === "sub" ? "_sub" : ""}`, input_args: "preset-rtsp-restream", roles: ["record"] },
+          { path: `rtsp://127.0.0.1:8554/${c.id}_sub`, input_args: "preset-rtsp-restream", roles: ["detect"] },
+        ],
+      },
+      detect: { enabled: visionOn },
+      record: { enabled: recordOn },
+      // Zones and privacy masks drawn in Frigate's UI are kept.
+      ...(prev.zones ? { zones: prev.zones } : {}),
+      ...(prev.motion ? { motion: prev.motion } : {}),
+      ...(prev.objects ? { objects: prev.objects } : {}),
+      ...(prev.review ? { review: prev.review } : {}),
+    };
+  }
+  if (!Object.keys(next.cameras).length) {
+    // Until a camera is approved, Frigate runs with a disabled placeholder (the documented starting point).
+    next.cameras.placeholder_disabled = { enabled: false, ffmpeg: { inputs: [{ path: "rtsp://127.0.0.1:8554/none", roles: ["detect"] }] } };
+    next.go2rtc = { streams: {} };
+  }
+  const text = `# Generated by the Ojas hub agent. Edit zones and masks in Frigate's UI; they are kept.\n${YAML.stringify(next)}`;
+  const old = fs.existsSync(FRIGATE_CONFIG) ? fs.readFileSync(FRIGATE_CONFIG, "utf8") : "";
+  if (old === text) return false;
+  await fsp.writeFile(FRIGATE_CONFIG, text);
+  log("Frigate config updated; restarting Frigate");
+  await fetch(`${FRIGATE}/api/restart`, { method: "POST", signal: AbortSignal.timeout(10_000) }).catch(() => {});
+  return true;
+}
+
+/** Instant pause/resume without restarting Frigate. */
+function applyRuntimeSwitches() {
+  if (!mqttClient?.connected || !settings) return;
+  const visionOn = settings.vision.allowed;
+  const recordOn = !settings.recording.paused && settings.recording.mode !== "off" && visionOn;
+  for (const c of settings.cameras) {
+    mqttClient.publish(`frigate/${c.external_id}/detect/set`, visionOn ? "ON" : "OFF");
+    mqttClient.publish(`frigate/${c.external_id}/recordings/set`, recordOn ? "ON" : "OFF");
+  }
+}
+
+// ---------- Status ----------
+async function storage() {
+  try {
+    const s = await fsp.statfs(MEDIA);
+    const total = s.blocks * s.bsize, free = s.bavail * s.bsize;
+    let used = 0;
+    try {
+      const { stdout } = await run("du", ["-sb", `${MEDIA}/recordings`], { timeout: 60_000 });
+      used = Number(stdout.split(/\s/)[0]) || 0;
+    } catch { /* no recordings yet */ }
+    return { total_bytes: total, free_bytes: free, recordings_bytes: used };
+  } catch { return null; }
+}
+async function reachable(url, headers = {}) {
+  try { return (await fetch(url, { headers, signal: AbortSignal.timeout(5000) })).ok; } catch { return false; }
+}
+
+let storageCache = { at: 0, value: null };
+async function syncOnce() {
+  const cams = localCameras();
+  const devices = [];
+  for (const c of cams) {
+    const p = await probe(c);
+    devices.push({ kind: "camera", external_id: c.id, name: c.name, status: p.status, compatible: p.compatible, compatibility_note: p.note, capabilities: { room: c.room } });
+  }
+  devices.push(...(await haSpeakers()), ...vmSpeakers());
+  if (Date.now() - storageCache.at > 10 * 60_000) storageCache = { at: Date.now(), value: await storage() };
+  const status = {
+    agent: VERSION,
+    frigate: await reachable(`${FRIGATE}/api/version`),
+    home_assistant: HA_TOKEN ? await reachable(`${HA}/api/`, { Authorization: `Bearer ${HA_TOKEN}` }) : null,
+    mqtt: !!mqttClient?.connected,
+    storage: storageCache.value,
+    voice: VM_TOKEN ? "voicemonkey" : HA_TOKEN ? "alexa_media" : null,
+    gpu: env("FRIGATE_HWACCEL", "preset-nvidia").includes("nvidia"),
+  };
+  const prevSettings = JSON.stringify(settings);
+  settings = await cloud("sync", { version: VERSION, local_url: PUBLIC_URL, status, devices });
+  if (JSON.stringify(settings) !== prevSettings) {
+    await writeFrigateConfig().catch((e) => log("frigate config error", e.message));
+    applyRuntimeSwitches();
+  }
+}
+
+// ---------- Announcements ----------
+async function announceOnce() {
+  if (!settings) return;
+  const { announcements } = await cloud("claim");
+  if (!announcements?.length) return;
+  const results = [];
+  for (const a of announcements) {
+    const speakers = settings.speakers.filter((s) => !a.speaker_ids?.length || a.speaker_ids.includes(s.id));
+    try {
+      await speak(settings.announcements.provider, speakers, a.text, a.lang);
+      results.push({ id: a.id, ok: true });
+      log("spoke:", a.text);
+    } catch (e) {
+      results.push({ id: a.id, ok: false, reason: e.message });
+      log("speak failed:", e.message);
+    }
+  }
+  await cloud("ack", { results });
+}
+
+// ---------- Frigate events over MQTT ----------
+const pending = [];
+function startMqtt() {
+  mqttClient = mqtt.connect(env("MQTT_URL", "mqtt://mqtt:1883"), { reconnectPeriod: 5000, clientId: `ojas-hub-${Math.random().toString(16).slice(2, 8)}` });
+  mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe("frigate/events"); applyRuntimeSwitches(); });
+  mqttClient.on("error", (e) => log("MQTT error", e.message));
+  mqttClient.on("message", (_topic, payload) => {
+    try {
+      const m = JSON.parse(payload.toString());
+      const after = m.after ?? {};
+      if (after.label !== "person" || after.false_positive) return;
+      if (m.type !== "new" && m.type !== "end") return;
+      pending.push({
+        external_id: String(after.id), camera: after.camera, label: "person",
+        zone: (after.entered_zones ?? [])[0] ?? null, score: after.top_score ?? after.score ?? null,
+        started_at: new Date(after.start_time * 1000).toISOString(), ended_at: after.end_time ? new Date(after.end_time * 1000).toISOString() : null,
+      });
+    } catch { /* ignore malformed */ }
+  });
+}
+async function flushEvents() {
+  if (!pending.length) return;
+  const batch = pending.splice(0, 50);
+  try { await cloud("events", { events: batch }); } catch (e) { pending.unshift(...batch); throw e; }
+}
+
+// ---------- Local API (recordings for the app) ----------
+const userCache = new Map();
+async function authorise(req) {
+  const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
+  if (!token || !settings) return null;
+  const hit = userCache.get(token);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.id;
+  const res = await fetch(`${SERVER}/auth/v1/user`, { headers: { Authorization: `Bearer ${token}`, apikey: PUBLISHABLE_KEY }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!res?.ok) return null;
+  const user = await res.json();
+  if (!(settings.member_ids ?? []).includes(user.id)) return null;
+  userCache.set(token, { at: Date.now(), id: user.id });
+  return user.id;
+}
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json", ...headers });
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+}
+function startApi() {
+  http.createServer(async (req, res) => {
+    const cors = { "Access-Control-Allow-Origin": APP_ORIGIN, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" };
+    if (req.method === "OPTIONS") return send(res, 204, "", cors);
+    const url = new URL(req.url, "http://hub");
+    if (url.pathname === "/health") return send(res, 200, { ok: true, paired: !!state().token }, cors);
+    const uid = await authorise(req);
+    if (!uid) return send(res, 401, { error: "Sign in to Ojas to view this hub." }, cors);
+    try {
+      if (url.pathname === "/api/status") {
+        return send(res, 200, { storage: storageCache.value ?? (await storage()), recording: settings.recording, vision: settings.vision, cameras: settings.cameras }, cors);
+      }
+      const allowed = new Set(settings.cameras.map((c) => c.external_id));
+      let m = url.pathname.match(/^\/api\/recordings\/([a-z0-9_]+)$/);
+      if (m && allowed.has(m[1])) {
+        const after = Number(url.searchParams.get("after")), before = Number(url.searchParams.get("before"));
+        const r = await fetch(`${FRIGATE}/api/${m[1]}/recordings?after=${after}&before=${before}`, { signal: AbortSignal.timeout(15_000) });
+        return send(res, r.status, await r.text(), cors);
+      }
+      m = url.pathname.match(/^\/vod\/([a-z0-9_]+)\/start\/(\d+(?:\.\d+)?)\/end\/(\d+(?:\.\d+)?)\/(.+)$/);
+      if (m && allowed.has(m[1])) {
+        // HLS playlist and segments for playback, proxied from Frigate with the viewer's session checked above.
+        const r = await fetch(`${FRIGATE}${url.pathname}`, { signal: AbortSignal.timeout(30_000) });
+        res.writeHead(r.status, { ...cors, "Content-Type": r.headers.get("content-type") ?? "application/octet-stream", "Cache-Control": "private, max-age=60" });
+        if (r.body) for await (const chunk of r.body) res.write(chunk);
+        return res.end();
+      }
+      if (url.pathname === "/api/apply" && req.method === "POST") {
+        // The app just changed a pause switch: fetch settings now instead of waiting a minute.
+        await syncOnce();
+        return send(res, 200, { ok: true }, cors);
+      }
+      return send(res, 404, { error: "Not found" }, cors);
+    } catch (e) {
+      return send(res, 502, { error: e.message }, cors);
+    }
+  }).listen(PORT, () => log(`local API on :${PORT}${PUBLIC_URL ? ` (shared privately as ${PUBLIC_URL})` : ""}`));
+}
+
+// ---------- Main ----------
+async function loop(name, everyMs, fn) {
+  let backoff = everyMs;
+  for (;;) {
+    try { await fn(); backoff = everyMs; } catch (e) {
+      log(`${name} failed:`, e.message);
+      if (e.status === 401) { log("Hub token rejected. Pair again: docker compose run --rm agent pair CODE"); await sleep(5 * 60_000); continue; }
+      backoff = Math.min(backoff * 2, 5 * 60_000);
+    }
+    await sleep(backoff);
+  }
+}
+
+async function main() {
+  if (!SERVER) throw new Error("Set OJAS_SERVER in hub/.env");
+  fs.mkdirSync(DATA, { recursive: true });
+  const [cmd, arg] = process.argv.slice(2);
+  if (cmd === "pair") {
+    const r = await cloud("pair", { code: arg, name: env("HUB_NAME", "Home hub"), version: VERSION }, null);
+    saveState({ token: r.token, hub_id: r.hub_id, paired_at: new Date().toISOString() });
+    log("Paired with Ojas. Start the hub with: docker compose up -d");
+    return;
+  }
+  if (cmd === "probe") {
+    for (const c of localCameras()) log(c.name, JSON.stringify(await probe(c)));
+    return;
+  }
+  if (!state().token) { log("Not paired yet. Get a code in Ojas → Connected → Hub, then run: docker compose run --rm agent pair CODE"); await sleep(60_000); process.exit(1); }
+  startMqtt();
+  startApi();
+  const night = () => { const h = new Date().getHours(); return h >= 23 || h < 6; };
+  loop("sync", 60_000, syncOnce);
+  loop("announce", 8_000, async () => { await announceOnce(); if (night()) await sleep(22_000); });
+  loop("events", 5_000, flushEvents);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

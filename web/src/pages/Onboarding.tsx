@@ -36,7 +36,7 @@ export function Onboarding() {
   const [error, setError] = useState<string | null>(null);
   const [targets, setTargets] = useState<TargetsResult | null>(null);
 
-  const [consent, setConsent] = useState<Record<ConsentKind, boolean>>({ terms: false, health_data: false, ai_processing: true, wearable_sync: false, partner_sharing: false, notifications: false });
+  const [consent, setConsent] = useState<Partial<Record<ConsentKind, boolean>>>({ terms: false, health_data: false, ai_processing: true, wearable_sync: false, partner_sharing: false, notifications: false });
   const [f, setF] = useState({
     display_name: "", sex: "" as Profile["sex"] | "", date_of_birth: "", height_cm: "", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
     weight: "", goal_type: "lose" as "lose" | "maintain" | "gain", target: "", pace: "0.5", scale_bmr: "", scale_water: "",

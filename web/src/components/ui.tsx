@@ -1,13 +1,13 @@
 // Small, accessible UI kit built on the tokens in styles.css.
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { PROVENANCE } from "../lib/format.ts";
 import type { Provenance } from "../lib/types.ts";
 import { Illustration } from "./brand.tsx";
 import type { IlloName } from "./brand.tsx";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 
 export function Button({ variant = "primary", block, size, loading, children, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant; block?: boolean; size?: "sm"; loading?: boolean;
@@ -20,9 +20,9 @@ export function Button({ variant = "primary", block, size, loading, children, cl
   );
 }
 
-export function Card({ children, className = "", title, action, as: Tag = "section" }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; as?: "section" | "div" | "article" }) {
+export function Card({ children, className = "", title, action, as: Tag = "section", style }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; as?: "section" | "div" | "article"; style?: CSSProperties }) {
   return (
-    <Tag className={`card ${className}`}>
+    <Tag className={`card ${className}`} style={style}>
       {(title || action) && (
         <div className="card-head">
           {typeof title === "string" ? <h2>{title}</h2> : title}

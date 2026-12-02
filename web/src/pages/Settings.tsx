@@ -19,6 +19,9 @@ const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "wearable_sync", label: "Sync wearable data", help: "Lets the Android companion upload Health Connect data." },
   { kind: "partner_sharing", label: "Share with my partner", help: "Required before sharing any category. Turning it off stops all sharing immediately." },
   { kind: "notifications", label: "Notifications", help: "Reminders and agent updates." },
+  { kind: "location_tracking", label: "Place tracking", help: "Arrivals and departures at your saved places. Private to you." },
+  { kind: "camera_vision", label: "Home camera AI", help: "Detection in approved shared areas only. Needs everyone at home to agree." },
+  { kind: "voice_assistant", label: "Alexa voice access", help: "Ask Ojas questions on your Echo." },
 ];
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);

@@ -131,7 +131,7 @@ export function Together() {
 
   return (
     <div className="stack stack-lg">
-      <PageHeader eyebrow="Together" title={`You & ${partnerName}`} sub="A shared space for encouragement, not comparison."
+      <PageHeader eyebrow="Together" title={`You & ${partnerName}`}
         actions={<span className="avatar-pair"><span className="avatar" style={{ ["--c" as string]: "var(--c-energy)" }}>{initials(me?.display_name)}</span><span className="avatar">{initials(partner.display_name)}</span></span>} />
 
       {inbox.slice(0, 2).map((c) => (
@@ -199,7 +199,7 @@ export function Together() {
       <section className="stack">
         <h2>Today's habits, side by side</h2>
         <Card className="soft small">
-          You both get the same three today: <strong>{sharedHabits.map((h) => h.title.toLowerCase()).join(", ")}</strong>. Doing them together makes them stick. <Link to="/wellness">Open rituals</Link>
+          <strong>{sharedHabits.map((h) => h.title).join(" · ")}</strong> <Link to="/wellness" style={{ marginLeft: 4 }}>Open</Link>
         </Card>
       </section>
 

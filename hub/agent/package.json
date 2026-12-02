@@ -1,0 +1,13 @@
+{
+  "name": "ojas-hub-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.mjs",
+  "scripts": { "start": "node src/index.mjs" },
+  "dependencies": {
+    "mqtt": "5.17.0",
+    "yaml": "2.9.1"
+  },
+  "engines": { "node": ">=24" }
+}

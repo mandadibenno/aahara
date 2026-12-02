@@ -84,3 +84,18 @@ import_map = "./functions/deno.json"
 [functions.device-link]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+# Phone (device token) and app (user JWT): auth is checked inside the function.
+[functions.context]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Home hub with its own hub token.
+[functions.hub]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+# Alexa skill: every request is verified as signed by Amazon.
+[functions.alexa]
+verify_jwt = false
+import_map = "./functions/deno.json"

@@ -29,6 +29,11 @@ object Api {
         JSONObject(post("${c.server}/functions/v1/wearable-ingest", json, c.token))
     }
 
+    /** Places and geofence events (device token). */
+    suspend fun context(c: Credentials, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        JSONObject(post("${c.server}/functions/v1/context", body.toString(), c.token))
+    }
+
     private fun post(url: String, body: String, token: String?): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

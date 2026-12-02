@@ -152,7 +152,7 @@ export function Wellness() {
 
   return (
     <div className="stack stack-lg">
-      <PageHeader eyebrow="Wellness" title="Your rituals" sub="Small, kind habits. No pressure, nothing to lose."
+      <PageHeader eyebrow="Wellness" title="Your rituals"
         actions={game && days > 0 ? <span className="streak" title="Days in a row with at least one habit"><Flame size={16} aria-hidden /> {days}</span> : undefined} />
 
       {game && (
@@ -169,7 +169,6 @@ export function Wellness() {
               ))}
             </div>
           </div>
-          <p className="xs muted">Missed days never wilt anything. Every active day helps a plant grow.</p>
         </Card>
       )}
 
@@ -229,10 +228,9 @@ export function Wellness() {
           <div className="row between"><h2>Badges</h2><span className="small muted">{earnedSet.size} of {BADGES.length}</span></div>
           <div className="badges">
             {BADGES.map((b) => (
-              <div key={b.key} className={`badge ${earnedSet.has(b.key) ? "" : "locked"}`} style={{ ["--c" as string]: b.color }} title={b.how}>
+              <div key={b.key} className={`badge ${earnedSet.has(b.key) ? "" : "locked"}`} style={{ ["--c" as string]: b.color }} title={b.how} aria-label={`${b.name}: ${earnedSet.has(b.key) ? "earned" : b.how}`}>
                 <span className="medal"><Award size={26} aria-hidden /></span>
                 <span className="name">{b.name}</span>
-                <span className="xs muted" style={{ lineHeight: 1.3 }}>{b.how}</span>
               </div>
             ))}
           </div>

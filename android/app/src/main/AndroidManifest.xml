@@ -3,6 +3,16 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Places: geofences around saved places only (no continuous trail). Background access is
+         requested separately, after an in-app explanation, and can be paused at any time. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- "Still for an hour" during Office Mode, for movement-break suggestions. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Read-only Health Connect access. Ojas never writes health data. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
@@ -101,6 +111,15 @@
                 <data android:scheme="aahara" android:host="sync" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".GeofenceReceiver" android:exported="false" />
+        <receiver android:name=".ActivityReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Privacy policy shown by Health Connect (Android 13 and lower). -->
         <activity

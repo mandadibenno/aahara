@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Activity, Bell, CalendarDays, FileText, HeartHandshake, Home, LayoutGrid, Plus, Settings, Sprout, TrendingUp, Users } from "lucide-react";
+import { Activity, Bell, CalendarDays, Dumbbell, FileText, HeartHandshake, Home, LayoutGrid, Plus, Radar, Settings, Sprout, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Logo, Orb } from "./brand.tsx";
 import { Loading } from "./ui.tsx";
@@ -16,6 +16,8 @@ const ITEMS: Item[] = [
   { to: "/more", label: "More", icon: LayoutGrid, mobileOnly: true },
   { to: "/wellness", label: "Wellness", icon: Sprout, desktopOnly: true, section: "Live well" },
   { to: "/together", label: "Together", icon: HeartHandshake, desktopOnly: true },
+  { to: "/coach", label: "Coach", icon: Dumbbell, desktopOnly: true },
+  { to: "/connected", label: "Connected", icon: Radar, desktopOnly: true, section: "Home & devices" },
   { to: "/progress", label: "Progress", icon: TrendingUp, desktopOnly: true, section: "Your health" },
   { to: "/activity", label: "Activity & sleep", icon: Activity, desktopOnly: true },
   { to: "/reports", label: "Reports", icon: FileText, desktopOnly: true },

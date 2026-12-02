@@ -7,6 +7,8 @@ import { notify } from "./push.ts";
 import type { Admin } from "./supabase.ts";
 
 const STALE_MS = 30 * 60_000; // a reminder missed by more than 30 min (e.g. outage) is not sent late
+// In Office Mode with focus on, only reminders that matter during work go out.
+const OFFICE_HOLD = new Set(["walk", "grocery", "meal_prep", "weigh_in", "custom"]);
 
 export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ initialised: number; sent: number; skipped: number }> {
   const { data: due, error } = await a.from("reminders").select("*").eq("enabled", true)
@@ -17,10 +19,12 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
 
   let initialised = 0, sent = 0, skipped = 0;
   for (const [userId, rows] of byUser) {
-    const [{ data: p }, { data: s }] = await Promise.all([
+    const [{ data: p }, { data: s }, { data: uc }] = await Promise.all([
       a.from("profiles").select("display_name, timezone, wake_time, sleep_time, steps_target").eq("id", userId).single(),
       a.from("user_settings").select("quiet_start, quiet_end").eq("user_id", userId).single(),
+      a.from("user_context").select("mode, office_focus").eq("user_id", userId).maybeSingle(),
     ]);
+    const officeFocus = uc?.mode === "office" && uc.office_focus !== false;
     if (!p) continue;
     const tz = p.timezone;
     let ctx: ReminderContext | null = null;
@@ -68,7 +72,8 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
         };
       }
       const meal = r.meal_slot ? plan?.meals?.find((m) => m.slot === r.meal_slot) : null;
-      const decision = evaluateReminder(r as ReminderRow, {
+      const held = officeFocus && OFFICE_HOLD.has(r.kind);
+      const decision = held ? { action: "skip" as const, reason: "Office Mode: held until after work" } : evaluateReminder(r as ReminderRow, {
         ...ctx,
         plannedMeal: meal ? { title: meal.title, summary: meal.dishes.map((d) => d.name).join(", ") } : null,
       });

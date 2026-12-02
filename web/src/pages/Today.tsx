@@ -17,6 +17,9 @@ import { dayPart, garden, habitsForDate, streak } from "../lib/wellness.ts";
 import type { DayPart } from "../lib/wellness.ts";
 import { markRitual, useCheckins, useCheers, useCoupleChallenges, useGamification, usePartner } from "../lib/wellnessData.ts";
 import { Alert, Button, Card, Chip, Meter, Ring, Skeleton, useToast } from "../components/ui.tsx";
+import { useUserContext } from "../lib/connected.ts";
+
+const MODE_LABEL: Record<string, string> = { home: "Home", office: "Office", gym: "Gym", away: "Out" };
 import { CountUp, Orb } from "../components/brand.tsx";
 
 export function useToday(): string {
@@ -68,6 +71,7 @@ export function Today() {
     queryFn: async () => (await supabase.from("document_analyses").select("document_id, max_severity, created_at, medical_documents(file_name, lab_name, report_date)").eq("user_id", uid).in("max_severity", ["see_doctor", "urgent"]).order("created_at", { ascending: false }).limit(3)).data ?? [],
   });
   const notes = useNotifications();
+  const ctxMode = useUserContext();
   const [foods, setFoods] = useState<Map<string, FoodLike> | null>(null);
   const [logging, setLogging] = useState<string | null>(null);
 
@@ -97,6 +101,7 @@ export function Today() {
   const unread = (notes.data ?? []).filter((n) => !n.read_at && n.status !== "skipped").length;
   const flagged = (flaggedQ.data ?? []) as unknown as { document_id: string; max_severity: string; medical_documents: { file_name: string; lab_name: string | null; report_date: string | null } | null }[];
   const part = dayPart(new Date().getHours());
+  const mode = ctxMode.data?.mode;
   const first = profile?.display_name?.split(" ")[0];
   const todayChecks = new Set((checkins.data ?? []).filter((c) => c.checkin_date === today).map((c) => c.habit));
   const activeDates = new Set((checkins.data ?? []).map((c) => c.checkin_date));
@@ -177,7 +182,7 @@ export function Today() {
                 <Meter label="Fibre" value={eaten.fibre_g} max={t.fibre_g} color="var(--c-fibre)" />
               </div>
             </div>
-            <p className="xs muted">{fmt(eaten.kcal)} of {fmt(t.kcal)} kcal · target {targets.data?.source === "adaptive" ? "adapted to your real data" : targets.data?.source === "manual" ? "set by you" : "from formulas"} · <Link to="/progress">how it's worked out</Link></p>
+            <Link to="/progress" className="xs" style={{ textDecoration: "none" }}>{targets.data?.source === "adaptive" ? "Adapted to your progress" : "How your target is set"} →</Link>
           </div>
         ) : null}
       </Card>
@@ -256,7 +261,7 @@ export function Today() {
           </div>
         ) : (
           <div className="row nowrap small">
-            <p className="muted grow">Connect a Galaxy Watch, Pixel Watch or Fitbit through the Android companion to see steps, sleep and heart data.</p>
+            <p className="muted grow">Connect your watch to see steps, sleep and heart rate.</p>
             <Link to="/settings#devices" className="btn secondary sm">Connect</Link>
           </div>
         )}
@@ -282,7 +287,7 @@ export function Today() {
         <Link key="weight" to="/progress" className="card pressable stack" style={{ ["--c" as string]: "var(--c-fat)" }}>
           <div className="row nowrap">
             <span className="tile-icon"><Scale size={18} aria-hidden /></span>
-            <div className="grow"><div className="bold">Weight trend</div><div className="small muted">Smoothed, so daily swings don't worry you</div></div>
+            <div className="grow bold">Weight trend</div>
             <div className="display num" style={{ fontSize: "1.5rem" }}>{latest.trend.toFixed(1)}<span className="small muted"> kg</span></div>
           </div>
           {pct != null && target != null && (
@@ -362,6 +367,7 @@ export function Today() {
         <div className="grow">
           <span className="eyebrow">{longDate(today)}</span>
           <h1>{GREETING[part]}{first ? `, ${first}` : ""}</h1>
+          {mode && mode !== "none" && <Link to="/connected" className="chip you mode-chip">{MODE_LABEL[mode]} mode</Link>}
         </div>
         <Link to="/inbox" className="icon-btn" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
           <Bell size={20} aria-hidden />

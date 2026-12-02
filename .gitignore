@@ -39,3 +39,8 @@ android/.kotlin/
 Thumbs.db
 *.log
 .claude/
+
+# Home hub secrets and local data
+hub/.env
+hub/data/
+web/public/mediapipe/

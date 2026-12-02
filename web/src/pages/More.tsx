@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { Activity, Bell, ChevronRight, FileText, HeartHandshake, Inbox as InboxIcon, Settings, ShoppingBasket, Sprout, TrendingUp, Users } from "lucide-react";
+import { Activity, Bell, ChevronRight, Dumbbell, FileText, HeartHandshake, Inbox as InboxIcon, Radar, Settings, ShoppingBasket, Sprout, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useProfile } from "../lib/hooks.ts";
 import { Orb, PageHeader } from "../components/brand.tsx";
@@ -8,11 +8,13 @@ import { initials } from "./Together.tsx";
 const FEATURED: { to: string; label: string; sub: string; icon: LucideIcon; color: string }[] = [
   { to: "/wellness", label: "Wellness", sub: "Rituals, garden, breathing, quiz", icon: Sprout, color: "var(--c-fibre)" },
   { to: "/together", label: "Together", sub: "Couple challenges and cheers", icon: HeartHandshake, color: "var(--c-heart)" },
-  { to: "/progress", label: "Progress", sub: "Weight trend and targets", icon: TrendingUp, color: "var(--c-fat)" },
-  { to: "/activity", label: "Activity & sleep", sub: "Steps, heart, sleep", icon: Activity, color: "var(--c-move)" },
+  { to: "/connected", label: "Connected", sub: "Places, cameras, Alexa", icon: Radar, color: "var(--c-water)" },
+  { to: "/coach", label: "Coach", sub: "Camera rep counting", icon: Dumbbell, color: "var(--c-move)" },
 ];
 
 const LINKS: { to: string; label: string; sub: string; icon: LucideIcon; color: string }[] = [
+  { to: "/progress", label: "Progress", sub: "Weight trend and targets", icon: TrendingUp, color: "var(--c-fat)" },
+  { to: "/activity", label: "Activity & sleep", sub: "Steps, heart, sleep", icon: Activity, color: "var(--c-move)" },
   { to: "/reports", label: "Medical reports", sub: "Upload and understand reports", icon: FileText, color: "var(--info)" },
   { to: "/grocery", label: "Grocery list", sub: "Combined list from your plans", icon: ShoppingBasket, color: "var(--accent)" },
   { to: "/reminders", label: "Reminders", sub: "Meals, water, walks, medicines", icon: Bell, color: "var(--c-water)" },

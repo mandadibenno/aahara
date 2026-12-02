@@ -145,9 +145,9 @@ private fun SyncScreen(permissionsVersion: Int, pendingPair: Pair<String, String
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Ojas Sync", style = MaterialTheme.typography.headlineMedium)
+        Text("Watch sync & places", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Sends your Galaxy Watch, Pixel Watch and Fitbit data from Health Connect to your private Ojas account. Read-only: it never changes your health data.",
+            "Sends watch data from Health Connect to your private Ojas account, and lets Ojas notice when you arrive at your saved places. Read-only: it never changes your health data.",
             style = MaterialTheme.typography.bodyMedium,
         )
 
@@ -227,13 +227,15 @@ private fun SyncScreen(permissionsVersion: Int, pendingPair: Pair<String, String
             }
         }
 
+        if (creds != null) PlacesCard()
+
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         TextButton(onClick = { context.startActivity(Intent(context, PrivacyActivity::class.java)) }) { Text("Privacy: what this app reads and sends") }
     }
 }
 
 @Composable
-private fun InfoCard(title: String, body: String, content: @Composable () -> Unit = {}) {
+internal fun InfoCard(title: String, body: String, content: @Composable () -> Unit = {}) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

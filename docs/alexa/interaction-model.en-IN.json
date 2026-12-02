@@ -1,0 +1,65 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "ojas",
+      "intents": [
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        {
+          "name": "LinkAccountIntent",
+          "slots": [{ "name": "code", "type": "AMAZON.NUMBER" }],
+          "samples": ["link code {code}", "link my account with code {code}", "my code is {code}", "connect code {code}"]
+        },
+        {
+          "name": "TodayIntent",
+          "samples": ["what happened today", "give me today's activity summary", "summarise my day", "how was my day", "today's summary", "what did I do today"]
+        },
+        {
+          "name": "WeekIntent",
+          "samples": ["how was my week", "give me my weekly summary", "summarise my week", "what happened this week"]
+        },
+        {
+          "name": "OfficeTodayIntent",
+          "samples": ["how much time did I spend at the office today", "how long was I at work today", "how long was I at the office"]
+        },
+        {
+          "name": "OfficeTimeIntent",
+          "samples": ["how much time did I spend at the office this week", "how long was I at work this week", "office hours this week"]
+        },
+        {
+          "name": "GymVisitsIntent",
+          "samples": ["how many times did I visit the gym this week", "how many gym visits this week", "how often did I go to the gym", "my gym visits"]
+        },
+        {
+          "name": "TomorrowPlanIntent",
+          "samples": ["what is my plan for tomorrow", "what's tomorrow's meal plan", "what am I eating tomorrow", "tomorrow's plan"]
+        },
+        {
+          "name": "WellnessIntent",
+          "samples": ["summarise our weekly wellness activities", "how are our habits this week", "wellness summary", "how did our rituals go this week"]
+        },
+        {
+          "name": "DinnerIntent",
+          "samples": ["what's for dinner", "what is tonight's dinner", "what should we cook tonight", "dinner plan"]
+        },
+        {
+          "name": "GroceryIntent",
+          "samples": ["what's on my grocery list", "what do I need to buy", "read my grocery list", "what groceries do we need"]
+        },
+        {
+          "name": "HabitsIntent",
+          "samples": ["what are today's habits", "what are my habits today", "today's three habits", "what are today's rituals"]
+        },
+        {
+          "name": "LogWaterIntent",
+          "slots": [{ "name": "count", "type": "AMAZON.NUMBER" }],
+          "samples": ["log a glass of water", "I drank a glass of water", "log {count} glasses of water", "I drank {count} glasses of water", "add water"]
+        }
+      ],
+      "types": []
+    }
+  }
+}

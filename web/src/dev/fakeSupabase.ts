@@ -80,6 +80,42 @@ const store: Record<string, Record<string, unknown>[]> = {
     { id: "e2", challenge_id: "cc1", user_id: PARTNER, entry_date: d(-2), note: null },
     { id: "e3", challenge_id: "cc1", user_id: ME, entry_date: d(-1), note: null },
   ],
+  places: [
+    { id: "pl-home", user_id: ME, name: "Home", kind: "home", lat: 17.4486, lng: 78.3908, radius_m: 150, active: true, created_at: iso(d(-20)) },
+    { id: "pl-office", user_id: ME, name: "Office", kind: "office", lat: 17.4435, lng: 78.3772, radius_m: 200, active: true, created_at: iso(d(-20)) },
+    { id: "pl-gym", user_id: ME, name: "Cult gym", kind: "gym", lat: 17.4501, lng: 78.3855, radius_m: 120, active: true, created_at: iso(d(-20)) },
+  ],
+  place_visits: [
+    { id: "v1", user_id: ME, place_id: "pl-office", arrived_at: iso(today, "09:42"), departed_at: iso(today, "18:05"), source: "geofence", corrected: false, note: null, places: { name: "Office", kind: "office" } },
+    { id: "v2", user_id: ME, place_id: "pl-gym", arrived_at: iso(today, "18:20"), departed_at: iso(today, "19:25"), source: "geofence", corrected: false, note: null, places: { name: "Cult gym", kind: "gym" } },
+    { id: "v3", user_id: ME, place_id: "pl-home", arrived_at: iso(today, "19:48"), departed_at: null, source: "geofence", corrected: false, note: null, places: { name: "Home", kind: "home" } },
+  ],
+  user_context: [{ user_id: ME, mode: "home", mode_since: iso(today, "19:48"), place_id: "pl-home", location_paused: false, announcements_paused: false, office_focus: true, voice_language: "en", cooldown_minutes: 45 }],
+  hubs: [{ id: "hub1", owner_id: ME, name: "Home hub", local_url: null, alexa_provider: "voicemonkey", recording_paused: false, vision_paused: false, announcements_paused: false, record_mode: "events", retain_days: 7, record_quality: "sub", quiet_start: "22:00", quiet_end: "07:00", last_seen_at: new Date().toISOString(), version: "1.0.0",
+    status: { frigate: true, home_assistant: null, mqtt: true, gpu: true, voice: "voicemonkey", storage: { total_bytes: 500e9, free_bytes: 145e9, recordings_bytes: 18.4e9 } } }],
+  hub_devices: [
+    { id: "cam1", hub_id: "hub1", kind: "camera", external_id: "living_room", name: "Living room", room: "living_room", status: "online", compatible: true, compatibility_note: "H264 1920×1080 @ 15 fps", enabled: true, approved_area: true, last_seen_at: new Date().toISOString() },
+    { id: "cam2", hub_id: "hub1", kind: "camera", external_id: "cp_plus", name: "CP Plus (Ezykam)", room: null, status: "offline", compatible: false, compatibility_note: "Camera not reachable (is RTSP/ONVIF switched on in its app?)", enabled: false, approved_area: false, last_seen_at: null },
+    { id: "sp1", hub_id: "hub1", kind: "speaker", external_id: "echo-dot-living", name: "Echo Dot living room", room: null, status: "online", compatible: true, compatibility_note: "Voice Monkey device", enabled: true, approved_area: false, last_seen_at: new Date().toISOString() },
+  ],
+  announcements: [
+    { id: "an1", hub_id: "hub1", text: "Welcome home, Asha! Great session at the gym. Dinner tonight is chicken curry with jowar roti.", status: "sent", reason: null, source: "Welcome home", ai_generated: true, created_at: iso(today, "19:49"), sent_at: iso(today, "19:49") },
+    { id: "an2", hub_id: "hub1", text: "Good morning! Your breakfast plan is ready.", status: "sent", reason: null, source: "Morning greeting", ai_generated: false, created_at: iso(today, "07:12"), sent_at: iso(today, "07:12") },
+    { id: "an3", hub_id: "hub1", text: "It's time for your evening walk together.", status: "skipped", reason: "partner not home", source: "Evening walk together", ai_generated: false, created_at: iso(d(-1), "18:30"), sent_at: null },
+  ],
+  automation_rules: [
+    { id: "r-1", user_id: ME, name: "Welcome home", enabled: true, trigger: { event: "place.arrive", place_kind: "home" }, conditions: [{ type: "time_between", from: "15:00", to: "22:00" }], actions: [{ type: "announce", purpose: "welcome_home" }], priority: "normal", cooldown_minutes: 240, last_run_at: iso(today, "19:48"), created_at: iso(d(-20)) },
+    { id: "r-2", user_id: ME, name: "After the gym", enabled: true, trigger: { event: "place.leave", place_kind: "gym" }, conditions: [], actions: [{ type: "notify", purpose: "gym_end" }], priority: "normal", cooldown_minutes: 180, last_run_at: iso(today, "19:25"), created_at: iso(d(-20)) },
+    { id: "r-3", user_id: ME, name: "Evening walk together", enabled: true, trigger: { event: "schedule", at: "18:30" }, conditions: [{ type: "partner_home", value: true }, { type: "steps_below", value: 8000 }], actions: [{ type: "announce", purpose: "evening_walk" }], priority: "normal", cooldown_minutes: 1200, last_run_at: null, created_at: iso(d(-20)) },
+  ],
+  automation_runs: [
+    { id: "ru1", user_id: ME, rule_name: "Welcome home", trigger_event: "place.arrive", outcome: "done", reason: null, details: { actions: ["queued for Alexa"] }, created_at: iso(today, "19:48") },
+    { id: "ru2", user_id: ME, rule_name: "After the gym", trigger_event: "place.leave", outcome: "done", reason: null, details: { actions: ["phone notification"] }, created_at: iso(today, "19:25") },
+    { id: "ru3", user_id: ME, rule_name: "Movement break at work", trigger_event: "still.long", outcome: "skipped", reason: "cooling down", details: {}, created_at: iso(today, "15:10") },
+  ],
+  home_events: [{ id: "he1", hub_id: "hub1", label: "person", zone: "living_room", started_at: iso(today, "07:11"), ended_at: iso(today, "07:40"), hub_devices: { name: "Living room" } }],
+  rep_sessions: [{ id: "rs1", user_id: ME, exercise: "squat", reps: 24, duration_s: 180, started_at: iso(d(-1), "07:30") }],
+  voice_links: [],
   encouragements: [{ id: "en1", household_id: HOUSE, from_user: PARTNER, to_user: ME, emoji: "🚶", message: "Walk with me this evening?", read_at: null, created_at: iso(today, "09:10") }],
 };
 
@@ -89,6 +125,11 @@ const RPC: Record<string, unknown> = {
     { household_id: HOUSE, household_name: "Our home", shared_planning: true, member_id: PARTNER, display_name: "Ravi Rao", role: "member", is_me: false, shared_with_me: ["summary", "activity"], shared_by_me: ["summary"] },
   ],
   ai_spend_this_month: 0,
+  place_time: [
+    { place_id: "pl-office", name: "Office", kind: "office", visits: 1, minutes: 503 },
+    { place_id: "pl-gym", name: "Cult gym", kind: "gym", visits: 1, minutes: 65 },
+    { place_id: "pl-home", name: "Home", kind: "home", visits: 1, minutes: 40 },
+  ],
 };
 
 const TARGETS = {
@@ -119,6 +160,8 @@ class Query implements PromiseLike<{ data: unknown; error: null; count?: number 
   neq(k: string, v: unknown) { this.filters.push((r) => r[k] !== v); return this; }
   gte(k: string, v: string) { this.filters.push((r) => String(r[k]) >= v); return this; }
   lte(k: string, v: string) { this.filters.push((r) => String(r[k]) <= v); return this; }
+  lt(k: string, v: string) { this.filters.push((r) => String(r[k]) < v); return this; }
+  gt(k: string, v: string) { this.filters.push((r) => String(r[k]) > v); return this; }
   in(k: string, v: unknown[]) { this.filters.push((r) => v.includes(r[k])); return this; }
   contains(k: string, v: unknown[]) { this.filters.push((r) => Array.isArray(r[k]) && v.every((x) => (r[k] as unknown[]).includes(x))); return this; }
   or() { return this; }
@@ -163,7 +206,11 @@ export const supabase = {
   from: (t: string) => new Query(t),
   rpc: async (name: string) => ({ data: RPC[name] ?? null, error: null }),
   functions: {
-    invoke: async (name: string) => (name === "targets" ? { data: TARGETS, error: null } : { data: null, error: new Error("Not available in the design preview") }),
+    invoke: async (name: string, opts?: { body?: { action?: string } }) => {
+      if (name === "targets") return { data: TARGETS, error: null };
+      if (name === "context" && opts?.body?.action === "ask") return { data: { confirmed: ["At the office today: 8 hours 23 minutes.", "Gym visits today: 1, 1 hour 5 minutes in total.", "Steps: 8,070.", "Meals logged: 2."], interpretation: "A full workday and a gym session. A light, protein-rich dinner will help you recover.", range: { label: "today" } }, error: null };
+      return { data: null, error: new Error("Not available in the design preview") };
+    },
   },
   storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: "#" } }), download: async () => ({ data: null }) }) },
   channel: () => channel,

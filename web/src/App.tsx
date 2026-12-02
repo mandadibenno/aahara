@@ -28,6 +28,8 @@ const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ de
 const More = lazy(() => import("./pages/More.tsx").then((m) => ({ default: m.More })));
 const Wellness = lazy(() => import("./pages/Wellness.tsx").then((m) => ({ default: m.Wellness })));
 const Together = lazy(() => import("./pages/Together.tsx").then((m) => ({ default: m.Together })));
+const Connected = lazy(() => import("./pages/Connected.tsx").then((m) => ({ default: m.Connected })));
+const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
 
 /** Keeps screens fresh when the background agent writes plans, analyses or notifications. */
@@ -88,6 +90,8 @@ function SignedIn() {
           <Route path="inbox" element={<Inbox />} />
           <Route path="wellness" element={<Wellness />} />
           <Route path="together" element={<Together />} />
+          <Route path="connected" element={<Connected />} />
+          <Route path="coach" element={<Coach />} />
           <Route path="more" element={<More />} />
           <Route path="today" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />

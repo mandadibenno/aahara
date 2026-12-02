@@ -1,0 +1,91 @@
+# Ojas home hub: runs on the always-on Windows laptop (Docker Desktop + WSL2).
+# Start: docker compose up -d      Status: .\scripts\hub.ps1 status
+#
+# Nothing here is published to the internet. Ports are bound to 127.0.0.1; the app reaches the
+# agent's recordings API only through Tailscale Serve (private to your own devices, HTTPS).
+name: ojas-hub
+
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.0.22
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/#", "-C", "1", "-W", "3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frigate:
+    # GPU build (NVIDIA): hardware video decoding with preset-nvidia.
+    image: ghcr.io/blakeblackshear/frigate:0.18.3-tensorrt
+    restart: unless-stopped
+    shm_size: "512mb"
+    depends_on: [mqtt]
+    environment:
+      - TZ=${TZ:-Asia/Kolkata}
+    volumes:
+      - ${HUB_ROOT:-D:/OjasHub}/frigate-config:/config
+      - ${HUB_ROOT:-D:/OjasHub}/recordings:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      - "127.0.0.1:8971:8971" # Frigate UI (login required) for drawing zones and privacy masks
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/api/version"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  homeassistant:
+    # Used for the Alexa Media Player voice route. Not needed if you only use Voice Monkey.
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Kolkata}
+    volumes:
+      - ${HUB_ROOT:-D:/OjasHub}/homeassistant:/config
+    ports:
+      - "127.0.0.1:8123:8123"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8123/manifest.json"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  agent:
+    build: ./agent
+    restart: unless-stopped
+    depends_on: [mqtt, frigate]
+    env_file: .env
+    environment:
+      - HUB_DATA=/data
+      - FRIGATE_URL=http://frigate:5000
+      - FRIGATE_CONFIG=/frigate-config/config.yml
+      - MEDIA_DIR=/media/frigate
+      - HA_URL=http://homeassistant:8123
+      - MQTT_URL=mqtt://mqtt:1883
+      - PORT=8790
+    volumes:
+      - ${HUB_ROOT:-D:/OjasHub}/agent-data:/data
+      - ${HUB_ROOT:-D:/OjasHub}/frigate-config:/frigate-config
+      - ${HUB_ROOT:-D:/OjasHub}/recordings:/media/frigate:ro
+    ports:
+      - "127.0.0.1:8790:8790"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8790/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
