@@ -35,8 +35,8 @@ const APP_ORIGIN = env("APP_ORIGIN", "https://app.pramodbenno.in");
 const PORT = Number(env("PORT", "8790"));
 const COACH = env("COACH_URL", "http://coach:8091");
 // Gemini presence checks: at most one per camera every few minutes, and a daily cap (Gemini free tier).
-const PRESENCE_GAP_S = Number(env("PRESENCE_GAP_S", "180"));
-const PRESENCE_DAILY_CAP = Number(env("PRESENCE_DAILY_CAP", "120"));
+const PRESENCE_GAP_S = Number(env("PRESENCE_GAP_S", "45"));
+const PRESENCE_DAILY_CAP = Number(env("PRESENCE_DAILY_CAP", "300"));
 const CAMERAS_FILE = `${DATA}/cameras.yaml`;
 const VERIFIED_FILE = `${DATA}/verified.json`;
 const STATE_FILE = `${DATA}/hub.json`;
@@ -380,8 +380,8 @@ async function presenceCheck(camera) {
   if (!settings.cameras.some((c) => c.external_id === camera)) return;
   const prev = lastCheck.get(camera);
   // Someone was just seen: wait longer (they are probably still there). Constant motion with an empty
-  // room (a TV, light changes) backs off 3 -> 6 -> 12 -> 24 minutes so it doesn't use up Gemini's quota.
-  const gap = (prev?.people ? 3 : 2 ** Math.min(prev?.empties ?? 0, 3)) * PRESENCE_GAP_S * 1000;
+  // room (a TV, light changes) backs off 45 s -> 1.5 -> 3 -> 6 minutes so it doesn't use up Gemini's quota.
+  const gap = prev?.people ? 10 * 60_000 : 2 ** Math.min(prev?.empties ?? 0, 3) * PRESENCE_GAP_S * 1000;
   if (prev?.failedAt && Date.now() - prev.failedAt < 45_000) return; // Gemini was busy: retry soon
   if (prev?.at && Date.now() - prev.at < gap) return;
   if (daily.day !== today()) daily = { day: today(), count: 0 };
@@ -396,6 +396,8 @@ async function presenceCheck(camera) {
     const people = r.people ?? 0;
     lastCheck.set(camera, { at: Date.now(), people, empties: people ? 0 : (prev?.empties ?? 0) + 1 });
     log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people. ${r.description ?? ""}`);
+    // Someone is here: fetch the greeting now instead of waiting for the next 8-second poll.
+    if (people) setTimeout(() => void announceOnce().catch((e) => log("announce failed:", e.message)), 1500);
   } catch (e) {
     // Not counted as a check: retry in 45 s rather than waiting the full gap.
     lastCheck.set(camera, { ...(prev ?? {}), failedAt: Date.now() });
@@ -425,7 +427,7 @@ async function motionOnce() {
   if (!settings?.scene_ai || !settings.vision.allowed) return;
   const now = Math.floor(Date.now() / 1000);
   for (const c of settings.cameras) {
-    const res = await fetch(`${FRIGATE}/api/${c.external_id}/recordings?after=${now - 45}&before=${now}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const res = await fetch(`${FRIGATE}/api/${c.external_id}/recordings?after=${now - 30}&before=${now}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (!res?.ok) continue;
     const segs = await res.json().catch(() => []);
     if (Array.isArray(segs) && segs.some((x) => (x.motion ?? 0) > 0)) await presenceCheck(c.external_id);
@@ -528,7 +530,7 @@ async function main() {
   loop("sync", 60_000, syncOnce);
   loop("announce", 8_000, async () => { await announceOnce(); if (night() && !coachRuns.size) await sleep(22_000); });
   loop("events", 5_000, flushEvents);
-  loop("motion", 20_000, motionOnce);
+  loop("motion", 10_000, motionOnce);
   loop("coach", 2_000, coachOnce);
 }
 

@@ -69,7 +69,7 @@ Frigate needs a local video stream (RTSP, H.264 or H.265). Add cameras on the la
 
 **Privacy:**
 - **Consent:** camera AI runs only when every household member has agreed in the app.
-- **No AI on the laptop:** Frigate records and notices motion (a cheap pixel comparison). On motion, with **Gemini camera AI** on, one snapshot (at most every 3 minutes per camera, 120 a day) goes to Gemini, which says whether someone is there. Only the label and time are kept.
+- **No AI on the laptop:** Frigate records and notices motion (a cheap pixel comparison). On motion, with **Gemini camera AI** on, one snapshot (about every 45 seconds while there is movement, at most 300 a day) goes to Gemini, which says whether someone is there. Only the label and time are kept.
 - **No identification:** there is no face recognition. Events say "someone", never who.
 - **Privacy masks:** draw them over anything private in Frigate's UI at http://localhost:8971. Ojas keeps them when it updates the config.
 - **Instant pause:** recording and AI can be paused from the app; the hub applies it over MQTT within seconds.

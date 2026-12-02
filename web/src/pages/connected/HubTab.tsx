@@ -267,7 +267,7 @@ function AiFeatures({ hub, cameraOn }: { hub: Hub; cameraOn: boolean }) {
           description="When the camera sees movement, Gemini checks one snapshot for people. Also powers Look now. The laptop runs no AI." />
         <p className="xs muted">
           {hub.scene_ai
-            ? "Snapshots go to Google Gemini (at most one every 3 minutes per camera, 120 a day). On Gemini's free tier, Google may use them to improve its products and reviewers may see them. Ojas keeps only text such as \"someone, living room, 19:42\"; images are never stored. People are never identified."
+            ? "Snapshots go to Google Gemini (about one every 45 seconds while there is movement, at most 300 a day). On Gemini's free tier, Google may use them to improve its products and reviewers may see them. Ojas keeps only text such as \"someone, living room, 19:42\"; images are never stored. People are never identified."
             : "Off: recording continues, but Ojas won't know when someone is home from the camera and camera greetings won't run."}
         </p>
         {hub.scene_ai && (
