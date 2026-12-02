@@ -22,6 +22,7 @@ const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "location_tracking", label: "Place tracking", help: "Arrivals and departures at your saved places. Private to you." },
   { kind: "camera_vision", label: "Home camera AI", help: "Detection in approved shared areas only. Needs everyone at home to agree." },
   { kind: "voice_assistant", label: "Alexa voice access", help: "Ask Ojas questions on your Echo." },
+  { kind: "face_recognition", label: "Recognise my face at home", help: "The home hub recognises you on approved cameras (on the laptop only) so greetings and summaries can use your name." },
 ];
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);

@@ -15,6 +15,7 @@ export interface ContextEvent {
   placeId?: string;
   placeName?: string;
   zone?: string; // camera zone, e.g. living_room
+  person?: string; // a consenting household member the hub recognised (camera events only)
   minutes?: number; // visit length on leave, or minutes still
   time?: string; // HH:MM for schedule events
 }

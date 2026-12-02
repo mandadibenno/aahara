@@ -5,7 +5,7 @@ import type { Nutrients } from "@core/nutrition.ts";
 
 export type Provenance = "clinical" | "clinical_extracted" | "wearable" | "self_reported" | "ai_estimate" | "ai_generated" | "calculated";
 export type ShareScope = "summary" | "weight" | "nutrition" | "meal_plan" | "activity" | "sleep" | "heart" | "reports";
-export type ConsentKind = "terms" | "health_data" | "ai_processing" | "wearable_sync" | "partner_sharing" | "notifications" | "location_tracking" | "camera_vision" | "voice_assistant";
+export type ConsentKind = "terms" | "health_data" | "ai_processing" | "wearable_sync" | "partner_sharing" | "notifications" | "location_tracking" | "camera_vision" | "voice_assistant" | "face_recognition";
 
 export interface Profile {
   id: string;

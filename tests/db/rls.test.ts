@@ -284,6 +284,22 @@ describe("location, hub and automations", () => {
     expect(await asUser(db, N, () => rows("select * from public.automation_rules where user_id = $1", [P]))).toHaveLength(0);
     await expect(asUser(db, N, () => rows(`insert into public.automation_rules (user_id, name, trigger, actions) values ($1, 'x', '{}', '[]')`, [P]))).rejects.toThrow(/row-level security/);
   });
+  it("keeps look-now and workout requests personal and lets people only ask to stop them", async () => {
+    const hub = (await rows<{ id: string }>("select id from public.hubs limit 1"))[0].id;
+    const r = (await rows<{ id: string }>("insert into public.vision_requests (hub_id, user_id, kind, camera) values ($1, $2, 'coach', 'living_room') returning id", [hub, P]))[0].id;
+    expect(await asUser(db, N, () => rows("select * from public.vision_requests"))).toHaveLength(0);
+    await asUser(db, P, () => rows("update public.vision_requests set stop_requested = true where id = $1", [r]));
+    await expect(asUser(db, P, () => rows("update public.vision_requests set status = 'done', result = '{\"reps\": 999}' where id = $1", [r]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, P, () => rows("insert into public.vision_requests (hub_id, user_id, kind) values ($1, $2, 'look')", [hub, P]))).rejects.toThrow(/permission denied|row-level security/);
+    const row = (await rows<{ stop_requested: boolean; status: string }>("select stop_requested, status from public.vision_requests where id = $1", [r]))[0];
+    expect(row).toEqual({ stop_requested: true, status: "queued" });
+  });
+  it("lets household members switch face recognition and Look now, but not take over the hub", async () => {
+    const hub = (await rows<{ id: string }>("select id from public.hubs limit 1"))[0].id;
+    await asUser(db, P, () => rows("update public.hubs set face_recognition = true, scene_ai = true where id = $1", [hub]));
+    expect((await rows<{ face_recognition: boolean; scene_ai: boolean }>("select face_recognition, scene_ai from public.hubs where id = $1", [hub]))[0]).toEqual({ face_recognition: true, scene_ai: true });
+    await expect(asUser(db, S, () => rows("update public.hubs set scene_ai = false where id = $1 returning id", [hub]))).resolves.toHaveLength(0);
+  });
 });
 
 describe("account deletion", () => {

@@ -5,8 +5,16 @@ import { HttpError, json, randomToken, readJson, serve, sha256Hex } from "../_sh
 import { adminClient, hasConsent } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { handleEvent } from "../_shared/context.ts";
+import { describeSnapshot } from "../_shared/scene.ts";
 
 interface Body {
+  id?: string;
+  image_b64?: string;
+  mime?: string;
+  names?: string[];
+  state?: string;
+  result?: Record<string, unknown>;
+  error?: string;
   action?: string;
   code?: string;
   name?: string;
@@ -14,16 +22,29 @@ interface Body {
   local_url?: string | null;
   status?: Record<string, unknown>;
   devices?: { kind: "camera" | "speaker"; external_id: string; name: string; status: string; compatible: boolean; compatibility_note?: string; capabilities?: Record<string, unknown> }[];
-  events?: { external_id: string; camera: string; label: string; activity?: string; zone?: string; score?: number; started_at: string; ended_at?: string | null }[];
+  events?: { external_id: string; camera: string; label: string; activity?: string; zone?: string; score?: number; started_at: string; ended_at?: string | null; person?: string | null }[];
   results?: { id: string; ok: boolean; reason?: string }[];
 }
 
-type Hub = { id: string; owner_id: string; household_id: string | null; vision_paused: boolean; recording_paused: boolean; announcements_paused: boolean; record_mode: string; retain_days: number; record_quality: string; alexa_provider: string; quiet_start: string; quiet_end: string };
+type Hub = { id: string; owner_id: string; household_id: string | null; vision_paused: boolean; recording_paused: boolean; announcements_paused: boolean; record_mode: string; retain_days: number; record_quality: string; alexa_provider: string; quiet_start: string; quiet_end: string; face_recognition: boolean; scene_ai: boolean };
 
 async function members(a: Admin, hub: Hub): Promise<string[]> {
   if (!hub.household_id) return [hub.owner_id];
   const { data } = await a.from("household_members").select("user_id").eq("household_id", hub.household_id);
   return [...new Set([hub.owner_id, ...(data ?? []).map((m) => m.user_id)])];
+}
+
+/** Household members who opted in to face recognition, with the first name used in Frigate's face library. */
+async function faceMembers(a: Admin, hub: Hub): Promise<{ user_id: string; name: string }[]> {
+  if (!hub.face_recognition) return [];
+  const out: { user_id: string; name: string }[] = [];
+  for (const id of await members(a, hub)) {
+    if (!(await hasConsent(a, id, "face_recognition"))) continue;
+    const { data: p } = await a.from("profiles").select("display_name").eq("id", id).single();
+    const name = (p?.display_name ?? "").trim().split(/\s+/)[0];
+    if (name) out.push({ user_id: id, name });
+  }
+  return out;
 }
 
 /** Camera AI runs only when every person in the home has said yes. */
@@ -96,6 +117,9 @@ serve(async (req) => {
         // Only cameras that passed the compatibility check, are switched on, and cover an approved common area.
         cameras: (devices ?? []).filter((d) => d.kind === "camera" && d.compatible && d.enabled && d.approved_area).map((d) => ({ id: d.id, external_id: d.external_id, name: d.name, room: d.room })),
         speakers: (devices ?? []).filter((d) => d.kind === "speaker" && d.compatible && d.enabled).map((d) => ({ id: d.id, external_id: d.external_id, name: d.name, room: d.room })),
+        // Face recognition runs only in Frigate on the laptop, only for members who opted in.
+        faces: { enabled: h.face_recognition && vision.allowed && !h.vision_paused, members: (await faceMembers(a, h)).map((m) => m.name) },
+        scene_ai: h.scene_ai,
       });
     }
 
@@ -104,37 +128,82 @@ serve(async (req) => {
       if (!vision.allowed || h.vision_paused) return json(req, { accepted: 0, reason: "camera AI is paused or not consented" });
       const { data: cams } = await a.from("hub_devices").select("id, external_id, room, enabled, approved_area").eq("hub_id", h.id).eq("kind", "camera");
       const people = await members(a, h);
+      const faces = await faceMembers(a, h);
       let accepted = 0;
       for (const ev of (body.events ?? []).slice(0, 50)) {
         const cam = (cams ?? []).find((c) => c.external_id === ev.camera);
         if (!cam || !cam.enabled || !cam.approved_area) continue;
         if (!["person", "motion", "activity"].includes(ev.label)) continue;
         const zone = (ev.zone || cam.room || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40) || null;
+        // A recognised name counts only if it is an opted-in household member; anyone else stays "someone".
+        const who = ev.person ? faces.find((m) => m.name.toLowerCase() === String(ev.person).toLowerCase()) : undefined;
         const { error } = await a.from("home_events").upsert({
           hub_id: h.id, camera_id: cam.id, external_id: ev.external_id.slice(0, 120), label: ev.label, activity: ev.activity?.slice(0, 40) ?? null,
-          zone, score: ev.score ?? null, started_at: ev.started_at, ended_at: ev.ended_at ?? null,
+          zone, score: ev.score ?? null, started_at: ev.started_at, ended_at: ev.ended_at ?? null, person_user_id: who?.user_id ?? null,
         }, { onConflict: "hub_id,external_id" });
         if (error) continue;
         accepted++;
         // New person sightings run each household member's camera rules (greetings are de-duplicated per household).
         if (ev.label === "person" && !ev.ended_at && Date.now() - Date.parse(ev.started_at) < 5 * 60_000) {
-          for (const uid of people) await handleEvent(a, uid, { type: "camera.person", at: ev.started_at, zone: zone ?? undefined });
+          // Recognised: run only that person's rules (greeting by name). Otherwise, everyone's rules, no name.
+          for (const uid of who ? [who.user_id] : people) await handleEvent(a, uid, { type: "camera.person", at: ev.started_at, zone: zone ?? undefined, person: who?.name });
         }
       }
       return json(req, { accepted });
     }
 
     case "claim": {
-      // Hand out queued announcements (oldest first) and mark them as sending.
+      // Hand out queued announcements and vision requests (look now, home-camera workouts).
       const now = new Date().toISOString();
-      const { data: queued } = await a.from("announcements").select("id, text, lang, priority, speaker_ids").eq("hub_id", h.id).eq("status", "queued").gt("expires_at", now).order("created_at").limit(5);
-      if (!queued?.length) return json(req, { announcements: [] });
-      if (h.announcements_paused) {
-        await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", queued.map((q) => q.id));
-        return json(req, { announcements: [] });
+      const [{ data: queued }, { data: vq }, { data: stops }] = await Promise.all([
+        a.from("announcements").select("id, text, lang, priority, speaker_ids").eq("hub_id", h.id).eq("status", "queued").gt("expires_at", now).order("created_at").limit(5),
+        a.from("vision_requests").select("id, kind, camera, params").eq("hub_id", h.id).eq("status", "queued").gt("created_at", new Date(Date.now() - 2 * 60_000).toISOString()).order("created_at").limit(3),
+        a.from("vision_requests").select("id").eq("hub_id", h.id).eq("status", "running").eq("stop_requested", true),
+      ]);
+      if (vq?.length) await a.from("vision_requests").update({ status: "running", updated_at: now }).in("id", vq.map((q) => q.id));
+      let announcements = queued ?? [];
+      if (announcements.length && h.announcements_paused) {
+        await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", announcements.map((q) => q.id));
+        announcements = [];
       }
-      await a.from("announcements").update({ status: "sending" }).in("id", queued.map((q) => q.id));
-      return json(req, { announcements: queued });
+      if (announcements.length) await a.from("announcements").update({ status: "sending" }).in("id", announcements.map((q) => q.id));
+      return json(req, { announcements, vision: vq ?? [], stop: (stops ?? []).map((x) => x.id) });
+    }
+
+    case "look_image": {
+      // One snapshot in, text out. The image is passed to Gemini and then dropped; it is never stored.
+      const { data: vr } = await a.from("vision_requests").select("id, user_id, status").eq("id", body.id ?? "").eq("hub_id", h.id).maybeSingle();
+      if (!vr || vr.status !== "running") throw new HttpError(404, "Unknown or finished request.");
+      if (!h.scene_ai || h.vision_paused) {
+        await a.from("vision_requests").update({ status: "failed", error: "Scene descriptions are off.", updated_at: new Date().toISOString() }).eq("id", vr.id);
+        return json(req, { ok: false });
+      }
+      const img = String(body.image_b64 ?? "");
+      if (img.length < 1000 || img.length > 1_400_000) throw new HttpError(413, "Snapshot missing or too large.");
+      const faces = await faceMembers(a, h);
+      const names = (body.names ?? []).filter((n) => faces.some((m) => m.name.toLowerCase() === String(n).toLowerCase())).slice(0, 4);
+      try {
+        const r = await describeSnapshot(a, vr.user_id, img, body.mime === "image/png" ? "image/png" : "image/jpeg", names);
+        await a.from("vision_requests").update({ status: "done", result: { ...r, names }, updated_at: new Date().toISOString() }).eq("id", vr.id);
+        return json(req, { ok: true });
+      } catch (e) {
+        await a.from("vision_requests").update({ status: "failed", error: (e instanceof Error ? e.message : "AI error").slice(0, 300), updated_at: new Date().toISOString() }).eq("id", vr.id);
+        return json(req, { ok: false });
+      }
+    }
+
+    case "vision_result": {
+      // Progress or the end of a home-camera workout (counts only).
+      const { data: vr } = await a.from("vision_requests").select("id, user_id, kind, params, created_at").eq("id", body.id ?? "").eq("hub_id", h.id).maybeSingle();
+      if (!vr) throw new HttpError(404, "Unknown request.");
+      const status = ["running", "done", "failed", "stopped"].includes(String(body.state)) ? String(body.state) : "running";
+      const result = (body.result ?? {}) as { reps?: number; feedback?: string; duration_s?: number };
+      await a.from("vision_requests").update({ status, result, error: body.error?.slice(0, 300) ?? null, updated_at: new Date().toISOString() }).eq("id", vr.id);
+      if (vr.kind === "coach" && (status === "done" || status === "stopped") && (result.reps ?? 0) > 0) {
+        const exercise = String((vr.params as { exercise?: string }).exercise ?? "squat");
+        await a.from("rep_sessions").insert({ user_id: vr.user_id, exercise, reps: Math.min(2000, Math.round(result.reps ?? 0)), duration_s: Math.min(14400, Math.round(result.duration_s ?? 0)), source: "home_camera", started_at: vr.created_at, feedback: result.feedback ? [result.feedback] : [] });
+      }
+      return json(req, { ok: true });
     }
 
     case "ack": {

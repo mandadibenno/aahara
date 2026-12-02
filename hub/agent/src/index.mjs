@@ -32,6 +32,7 @@ const VM_DEVICES = env("VOICEMONKEY_DEVICES", "").split(",").map((s) => s.trim()
 const PUBLIC_URL = env("HUB_PUBLIC_URL", "") || null;
 const APP_ORIGIN = env("APP_ORIGIN", "https://app.pramodbenno.in");
 const PORT = Number(env("PORT", "8790"));
+const COACH = env("COACH_URL", "http://coach:8091");
 const CAMERAS_FILE = `${DATA}/cameras.yaml`;
 const VERIFIED_FILE = `${DATA}/verified.json`;
 const STATE_FILE = `${DATA}/hub.json`;
@@ -165,6 +166,11 @@ async function writeFrigateConfig() {
     ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia"), output_args: { record: "preset-record-generic" } },
     detectors: current.detectors ?? { cpu1: { type: "cpu" } },
     objects: { track: ["person"] },
+    // Face recognition runs here on the CPU, only for household members who opted in in Ojas.
+    // save_attempts: 0 keeps no face images (guests included); unknown faces stay unidentified.
+    face_recognition: settings.faces?.enabled && settings.faces.members.length
+      ? { enabled: true, model_size: "small", save_attempts: 0, min_faces: 2, recognition_threshold: 0.9 }
+      : { enabled: false },
     snapshots: { enabled: false },
     // Frigate 0.18 retention: Frigate deletes anything older on its own (rolling window).
     record: {
@@ -298,9 +304,52 @@ async function syncOnce() {
 }
 
 // ---------- Announcements ----------
+const coachRuns = new Map(); // request id -> last reported reps
+async function handleVision(requests, stops) {
+  for (const id of stops ?? []) {
+    await fetch(`${COACH}/stop/${id}`, { method: "POST", signal: AbortSignal.timeout(5000) }).catch(() => {});
+  }
+  for (const r of requests ?? []) {
+    try {
+      if (r.kind === "look") {
+        const snap = await fetch(`${FRIGATE}/api/${r.camera}/latest.jpg?height=720`, { signal: AbortSignal.timeout(15_000) });
+        if (!snap.ok) throw new Error(`camera snapshot unavailable (${snap.status})`);
+        const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
+        const names = [...live.values()].map(subLabel).filter(Boolean);
+        await cloud("look_image", { id: r.id, image_b64, mime: "image/jpeg", names: [...new Set(names)] });
+        log("look done");
+      } else if (r.kind === "coach") {
+        const res = await fetch(`${COACH}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, exercise: r.params?.exercise, stream: `rtsp://frigate:8554/${r.camera}` }), signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) throw new Error("coach service unavailable");
+        coachRuns.set(r.id, -1);
+        log("coach started:", r.params?.exercise);
+      }
+    } catch (e) {
+      log("vision request failed:", e.message);
+      await cloud("vision_result", { id: r.id, state: "failed", error: e.message }).catch(() => {});
+    }
+  }
+}
+
+/** Relays live rep counts from the coach service to Ojas (the app shows them as they change). */
+async function coachOnce() {
+  for (const [id, last] of coachRuns) {
+    const res = await fetch(`${COACH}/status/${id}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+    if (!res?.ok) { coachRuns.delete(id); continue; }
+    const st = await res.json();
+    const finished = st.state !== "running";
+    if (st.reps !== last || finished) {
+      await cloud("vision_result", { id, state: finished ? (st.state === "failed" ? "failed" : "done") : "running", result: { reps: st.reps, feedback: st.feedback, duration_s: st.duration_s }, error: st.error ?? undefined }).catch(() => {});
+      coachRuns.set(id, st.reps);
+    }
+    if (finished) coachRuns.delete(id);
+  }
+}
+
 async function announceOnce() {
   if (!settings) return;
-  const { announcements } = await cloud("claim");
+  const { announcements, vision, stop } = await cloud("claim");
+  if (vision?.length || stop?.length) await handleVision(vision, stop);
   if (!announcements?.length) return;
   const results = [];
   for (const a of announcements) {
@@ -319,6 +368,17 @@ async function announceOnce() {
 
 // ---------- Frigate events over MQTT ----------
 const pending = [];
+const live = new Map(); // event id -> latest "after" payload
+const subLabel = (a) => {
+  const v = Array.isArray(a?.sub_label) ? a.sub_label[0] : a?.sub_label;
+  const allowed = (settings?.faces?.members ?? []).map((n) => n.toLowerCase());
+  return v && allowed.includes(String(v).toLowerCase()) ? String(v) : null;
+};
+const toEvent = (after) => ({
+  external_id: String(after.id), camera: after.camera, label: "person",
+  zone: (after.entered_zones ?? [])[0] ?? null, score: after.top_score ?? after.score ?? null, person: subLabel(after),
+  started_at: new Date(after.start_time * 1000).toISOString(), ended_at: after.end_time ? new Date(after.end_time * 1000).toISOString() : null,
+});
 function startMqtt() {
   mqttClient = mqtt.connect(env("MQTT_URL", "mqtt://mqtt:1883"), { reconnectPeriod: 5000, clientId: `ojas-hub-${Math.random().toString(16).slice(2, 8)}` });
   mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe("frigate/events"); applyRuntimeSwitches(); });
@@ -328,12 +388,16 @@ function startMqtt() {
       const m = JSON.parse(payload.toString());
       const after = m.after ?? {};
       if (after.label !== "person" || after.false_positive) return;
-      if (m.type !== "new" && m.type !== "end") return;
-      pending.push({
-        external_id: String(after.id), camera: after.camera, label: "person",
-        zone: (after.entered_zones ?? [])[0] ?? null, score: after.top_score ?? after.score ?? null,
-        started_at: new Date(after.start_time * 1000).toISOString(), ended_at: after.end_time ? new Date(after.end_time * 1000).toISOString() : null,
-      });
+      if (m.type === "new") {
+        live.set(after.id, after);
+        // Give face recognition a few seconds before telling Ojas, so a greeting can use the name.
+        setTimeout(() => { const latest = live.get(after.id); if (latest) pending.push(toEvent(latest)); }, 4000);
+      } else if (m.type === "update") {
+        if (live.has(after.id)) live.set(after.id, after);
+      } else if (m.type === "end") {
+        live.delete(after.id);
+        pending.push(toEvent(after));
+      }
     } catch { /* ignore malformed */ }
   });
 }
@@ -432,8 +496,9 @@ async function main() {
   startApi();
   const night = () => { const h = new Date().getHours(); return h >= 23 || h < 6; };
   loop("sync", 60_000, syncOnce);
-  loop("announce", 8_000, async () => { await announceOnce(); if (night()) await sleep(22_000); });
+  loop("announce", 8_000, async () => { await announceOnce(); if (night() && !coachRuns.size) await sleep(22_000); });
   loop("events", 5_000, flushEvents);
+  loop("coach", 2_000, coachOnce);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

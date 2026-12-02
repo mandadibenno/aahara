@@ -7,6 +7,7 @@ import type { Admin } from "../_shared/supabase.ts";
 import { applyTransition, ensureDefaultRules, hubFor, loadPerson } from "../_shared/context.ts";
 import { answer } from "../_shared/answers.ts";
 import { speakerSafe } from "../_shared/core/automation.ts";
+import { lookBlocked, lookHome } from "../_shared/vision.ts";
 
 const isJwt = (t: string) => t.split(".").length === 3;
 
@@ -65,7 +66,7 @@ async function manualVisit(a: Admin, userId: string, placeId: string, kind: "ent
 
 serve(async (req) => {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const body = await readJson<DeviceBody & { place_id?: string; question?: string; text?: string; speaker?: boolean }>(req, 200_000);
+  const body = await readJson<DeviceBody & { place_id?: string; question?: string; text?: string; speaker?: boolean; exercise?: string; id?: string }>(req, 200_000);
   if (token && !isJwt(token)) return deviceRoute(req, token, body);
 
   const { user, admin: a } = await requireUser(req);
@@ -94,6 +95,25 @@ serve(async (req) => {
       }).select("id").single();
       if (error) throw error;
       return json(req, { queued: data.id, hub_online: hub.last_seen_at ? Date.now() - Date.parse(hub.last_seen_at) < 3 * 60_000 : false });
+    }
+    case "look_home": {
+      await requireConsent(a, user.id, ["camera_vision", "ai_processing"]);
+      return json(req, await lookHome(a, user.id));
+    }
+    case "coach_home_start": {
+      await requireConsent(a, user.id, ["camera_vision"]);
+      const exercise = String(body.exercise ?? "squat");
+      if (!["squat", "pushup", "curl", "jumping_jack", "lunge"].includes(exercise)) throw new HttpError(400, "Unknown exercise.");
+      const b = await lookBlocked(a, user.id, false);
+      if ("reason" in b) throw new HttpError(409, b.reason);
+      await a.from("vision_requests").update({ stop_requested: true }).eq("user_id", user.id).eq("kind", "coach").in("status", ["queued", "running"]);
+      const { data, error } = await a.from("vision_requests").insert({ hub_id: b.hubId, user_id: user.id, kind: "coach", camera: b.camera, params: { exercise } }).select("id").single();
+      if (error) throw error;
+      return json(req, { id: data.id });
+    }
+    case "coach_home_stop": {
+      await a.from("vision_requests").update({ stop_requested: true }).eq("id", String(body.id ?? "")).eq("user_id", user.id);
+      return json(req, { ok: true });
     }
     case "hub_code": {
       const code = randomCode(8);

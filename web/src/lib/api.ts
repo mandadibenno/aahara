@@ -31,7 +31,8 @@ export type AssistantEvent =
   | { type: "text"; text: string }
   | { type: "memories"; items: { kind: string; content: string }[] }
   | { type: "done"; conversation_id: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "status"; text: string };
 
 /** Streams the assistant's reply (Server-Sent Events). */
 export async function streamAssistant(message: string, conversationId: string | null, onEvent: (e: AssistantEvent) => void, signal?: AbortSignal) {

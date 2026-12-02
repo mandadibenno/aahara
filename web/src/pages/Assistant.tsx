@@ -32,6 +32,7 @@ export function Assistant() {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<string[]>([]);
+  const [status, setStatus] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -47,6 +48,7 @@ export function Assistant() {
     setInput("");
     setError(null);
     setRemembered([]);
+    setStatus(null);
     setLocal((l) => [...l, { role: "user", content: msg }, { role: "assistant", content: "" }]);
     setStreaming(true);
     const ctrl = new AbortController();
@@ -58,6 +60,7 @@ export function Assistant() {
         else if (e.type === "memories") setRemembered(e.items.map((m) => m.content));
         else if (e.type === "done") newId = e.conversation_id;
         else if (e.type === "error") setError(e.message);
+        else if (e.type === "status") setStatus(e.text);
       }, ctrl.signal);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -130,7 +133,7 @@ export function Assistant() {
           {messages.map((m, i) => m.role === "assistant" ? (
             <div key={i} className="msg-row">
               <Orb size={28} state={streaming && i === messages.length - 1 ? "thinking" : "still"} />
-              <div className="bubble assistant">{m.content ? <RichText text={m.content} /> : (streaming && i === messages.length - 1 ? <span className="typing" aria-label="Ojas is thinking"><i /><i /><i /></span> : "")}</div>
+              <div className="bubble assistant">{m.content ? <RichText text={m.content} /> : (streaming && i === messages.length - 1 ? <span className="row nowrap small muted" style={{ ["--gap" as string]: "8px" }}><span className="typing" aria-label="Ojas is thinking"><i /><i /><i /></span>{status}</span> : "")}</div>
             </div>
           ) : (
             <div key={i} className="bubble user">{m.content}</div>

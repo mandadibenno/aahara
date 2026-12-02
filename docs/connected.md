@@ -117,9 +117,14 @@ Every request is verified as signed by Amazon (certificate chain, signature, tim
 In **Connected → Automations**, each rule is **When** (arrive/leave a place, someone seen in an area, a set time, still for an hour) + optional **If** (time window, mode, partner home, steps or water below a level) + **Then** (say on Alexa, notify the phone, log water). Eight useful rules are created for you and can be edited or switched off. The history shows every run, and why a rule stayed quiet.
 
 ## 5. Coach (camera rep counting)
-In Ojas → Coach, the phone or laptop camera counts squats, push-ups, curls, jumping jacks and lunges, with posture tips and spoken encouragement. Pose detection (MediaPipe) runs in the browser; video is never recorded or uploaded. Sessions are saved as counts only.
+- **This device:** the phone or laptop camera counts squats, push-ups, curls, jumping jacks and lunges in the browser (MediaPipe).
+- **Living room camera:** choose the camera in Coach. The hub's coach service (MediaPipe on the laptop CPU) reads the camera through Frigate's restream only during that workout, shows a live count in the app and stops after 2 minutes without a rep or 30 minutes. No frames are saved or sent anywhere; only the count is stored.
 
-Counting reps through the **home cameras** isn't included: it would mean continuous pose analysis of household footage. Use the Coach for user-started workouts.
+## 5b. Look now (Gemini)
+Cameras → Camera AI features → **Look now** (off by default). Ask "what's happening at home?" in the app or the Ojas chat: the hub takes one snapshot and sends it to the Ojas server, which asks Gemini for a 1–3 sentence description. Only the text is kept; the image is never stored. On Gemini's free tier Google may use the image to improve its products and reviewers may see it; the switch says so.
+
+## 5c. Recognising household members
+Cameras → Camera AI features → **Recognise household members**, then each person switches on **Recognise me** in their own account and adds 3–5 face photos in Frigate on the laptop (http://localhost:8971 → Face Library), named exactly their first name in Ojas. Recognition runs in Frigate on the laptop CPU (Gemini doesn't identify people). Only opted-in members are named; everyone else stays "someone". Frigate keeps no face images of recognition attempts (`save_attempts: 0`), so guests are never stored. Recognised arrivals run only that person's rules, so greetings use their name.
 
 ## 6. Summaries
 "What happened today?", "How much time did I spend at the office?", "How many times did I visit the gym this week?", "Summarise our weekly wellness activities", "What is my plan for tomorrow?" all work in Connected → Overview and on Alexa. Answers list **Confirmed** facts from records. The app may add one sentence clearly labelled **AI interpretation**; Alexa reads the facts only.

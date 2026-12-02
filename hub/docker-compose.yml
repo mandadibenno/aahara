@@ -65,6 +65,17 @@ services:
       retries: 5
       start_period: 180s
 
+  coach:
+    # Home-camera rep counting (MediaPipe on the CPU). Idle until a workout is started in the app.
+    build: ./coach
+    restart: unless-stopped
+    depends_on: [frigate]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
   agent:
     build: ./agent
     restart: unless-stopped
@@ -77,6 +88,7 @@ services:
       - MEDIA_DIR=/media/frigate
       - HA_URL=http://homeassistant:8123
       - MQTT_URL=mqtt://mqtt:1883
+      - COACH_URL=http://coach:8091
       - PORT=8790
     volumes:
       - ${HUB_ROOT:-D:/OjasHub}/agent-data:/data

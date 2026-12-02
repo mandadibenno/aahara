@@ -204,7 +204,7 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
         } else if (act.type === "announce") {
           if (!hub || hub.alexa_provider === "none") { done.push("no Alexa connected, skipped speaking"); continue; }
           // A camera cannot tell who it saw (no face recognition), so camera greetings use no name.
-          const speaker = e.type === "camera.person" ? { ...p, name: "" } : p;
+          const speaker = e.type === "camera.person" && !e.person ? { ...p, name: "" } : p;
           const { text, ai } = act.text ? { text: act.text, ai: false } : await word(a, { purpose: act.purpose, person: speaker, event: e, spoken: true, extra });
           if (!speakerSafe(text).ok) { done.push("message not safe for a shared speaker, not spoken"); continue; }
           const { error } = await a.from("announcements").insert({

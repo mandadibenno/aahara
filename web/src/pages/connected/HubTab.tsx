@@ -7,6 +7,7 @@ import { relativeTime } from "../../lib/format.ts";
 import { contextCall, hubFetch, hubOnline, useHomeEvents, useHub, useHubDevices } from "../../lib/connected.ts";
 import type { Hub, HubDevice } from "../../lib/connected.ts";
 import { Alert, Button, Card, Chip, Empty, Field, Segmented, Sheet, Switch, useToast } from "../../components/ui.tsx";
+import { Eye, ScanFace } from "lucide-react";
 
 const gb = (b: number) => `${(b / 1e9).toFixed(b > 1e11 ? 0 : 1)} GB`;
 
@@ -114,6 +115,8 @@ function HubView({ hub }: { hub: Hub }) {
           <Segmented label="Quality" value={hub.record_quality} onChange={(record_quality) => set({ record_quality })} options={[{ value: "sub", label: "Standard" }, { value: "main", label: "High" }]} />
         </div>
       </Card>
+
+      <AiFeatures hub={hub} cameraOn={cams.some((c) => c.enabled && c.approved_area)} />
 
       {consents.data && !consents.data.camera_vision && (
         <Alert tone="info" title="Camera AI needs everyone's yes">
@@ -238,5 +241,65 @@ function Recordings({ hub, camera }: { hub: Hub; camera: HubDevice }) {
       ) : <p className="small muted">No recordings that day.</p>)}
       <video ref={video} className="player" controls playsInline muted />
     </div>
+  );
+}
+
+/** Look now (Gemini describes one snapshot) and household face recognition (on the laptop only). */
+function AiFeatures({ hub, cameraOn }: { hub: Hub; cameraOn: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const consents = useConsents();
+  const [look, setLook] = useState<{ ok: boolean; text: string; at?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function set(patch: Record<string, unknown>) {
+    const { error } = await supabase.from("hubs").update(patch).eq("id", hub.id);
+    if (error) return toast(error.message);
+    void qc.invalidateQueries({ queryKey: ["hub"] });
+  }
+  async function lookNow() {
+    setBusy(true); setLook(null);
+    try { setLook(await contextCall<{ ok: boolean; text: string; at?: string }>("look_home")); } catch (e) { setLook({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
+  }
+  async function faceConsent(v: boolean) {
+    await supabase.rpc("set_consent", { p_kind: "face_recognition", p_granted: v });
+    void qc.invalidateQueries({ queryKey: ["consents"] });
+  }
+  if (!cameraOn) return null;
+  return (
+    <Card title="Camera AI features">
+      <div className="stack stack-lg">
+        <div className="stack">
+          <Switch checked={hub.scene_ai} onChange={(v) => set({ scene_ai: v })} label="Look now" description="Ask what's happening at home; Ojas describes one fresh snapshot." />
+          {hub.scene_ai && <p className="xs muted">Each look sends one snapshot to Google Gemini. On Gemini's free tier, Google may use it to improve its products and reviewers may see it. Only the text description is kept in Ojas; the image isn't stored.</p>}
+          {hub.scene_ai && (
+            <div className="stack" style={{ ["--gap" as string]: "var(--s-2)" }}>
+              <Button variant="secondary" loading={busy} onClick={lookNow}><Eye size={16} aria-hidden /> Look now</Button>
+              {look && (look.ok
+                ? <div className="interpretation"><span className="chip ai">Camera · {look.at ? new Date(look.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "now"}</span><p className="small">{look.text}</p></div>
+                : <Alert tone="warn">{look.text}</Alert>)}
+            </div>
+          )}
+        </div>
+        <hr className="divider" />
+        <div className="stack">
+          <Switch checked={hub.face_recognition} onChange={(v) => set({ face_recognition: v })} label="Recognise household members" description="On the laptop only. Guests are never identified and no face images are kept." />
+          {hub.face_recognition && (
+            <>
+              <Switch checked={!!consents.data?.face_recognition} onChange={faceConsent} label="Recognise me" description="Only people who switch this on in their own account are recognised." />
+              {consents.data?.face_recognition && (
+                <div className="code-box" style={{ justifyItems: "stretch" }}>
+                  <span className="row small bold"><ScanFace size={16} aria-hidden /> Add your face (on the laptop)</span>
+                  <ol className="steps small">
+                    <li>Open <code>http://localhost:8971</code> → <b>Face Library</b>.</li>
+                    <li>Create a face named exactly your first name in Ojas.</li>
+                    <li>Upload 3 to 5 clear, front-facing photos of yourself.</li>
+                  </ol>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }
