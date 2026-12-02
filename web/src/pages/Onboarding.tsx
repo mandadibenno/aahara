@@ -161,7 +161,7 @@ export function Onboarding() {
           {([
             ["terms", "I agree to the terms and privacy notice", "Required. Your data is used only to run Aahara for you."],
             ["health_data", "Store my health information", "Required. Weight, food, reports and wearable data are kept in a private, encrypted database that only you can read."],
-            ["ai_processing", "Let AI analyse my data", "Recommended. Meal plans, food photos, reports and the assistant use Anthropic's Claude API. Data is sent securely for each request and is not used to train models. Without this, AI features stay off."],
+            ["ai_processing", "Let AI analyse my data", "Meal plans, food photos, reports and the assistant use Google's Gemini API (free tier). Data is sent over an encrypted connection for each request. On the free tier Google may use what is sent, including report contents, to improve its products, and human reviewers may read it. Without this, AI features stay off."],
           ] as [ConsentKind, string, string][]).map(([k, label, help]) => (
             <label className="check" key={k}>
               <input type="checkbox" checked={consent[k]} onChange={(e) => setConsent((c) => ({ ...c, [k]: e.target.checked }))} />

@@ -42,3 +42,17 @@ To spend less, set `AI_MODEL` to a cheaper model, or lower the effort levels. Th
 ## Privacy
 
 Medical documents, food photos and health context are sent to the Claude API over TLS only when a feature needs them, and only for people who turned on **AI processing** consent. Under Anthropic's commercial terms, API inputs and outputs are not used to train models by default; review the current terms for your account.
+
+## Using Google Gemini instead of Claude
+
+The server can use Google's Gemini API. Set these function secrets:
+
+```
+npx supabase secrets set AI_PROVIDER=gemini GEMINI_API_KEY=<key from https://aistudio.google.com/apikey>
+```
+
+- `GEMINI_MODEL` (optional) is a comma-separated list of models tried in order. If a model is unavailable (404), busy (503) or out of free quota (429), the next one is used.
+- Free-tier calls are recorded in `ai_usage` with a cost of 0. If you enable Gemini billing, set `GEMINI_PRICE_IN` and `GEMINI_PRICE_OUT` (USD per million tokens) so the monthly budget keeps working.
+- Thinking level follows the same effort settings for Gemini 3+ models.
+- **Privacy:** on Gemini's free tier, Google may use submitted content to improve its products, and human reviewers may read it. The in-app consent text says so. For medical reports, a paid tier (or Claude) gives stronger data terms.
+- To switch back to Claude: `npx supabase secrets set AI_PROVIDER=anthropic ANTHROPIC_API_KEY=<key>`.

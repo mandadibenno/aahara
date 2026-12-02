@@ -2,14 +2,17 @@
 // long-term memory. Streams the reply as Server-Sent Events.
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { aiModel, anthropic, checkBudget, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
+import { aiModel, aiProvider, anthropic, checkBudget, geminiThinking, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
+import { BLOCKED, generateStream, jsonSchema, systemInstruction, usageOf } from "../_shared/gemini.ts";
+import type { Content, Part } from "../_shared/gemini.ts";
 import type { Effort } from "../_shared/ai.ts";
 import { corsHeaders, HttpError, readJson, serve } from "../_shared/http.ts";
 import { requireConsent, requireUser } from "../_shared/supabase.ts";
 import { contextText, memberContext } from "../_shared/health.ts";
 import { localDate, localTime } from "../_shared/core/time.ts";
 
-const ASSISTANT_SYSTEM = `You are Aahara, a personal nutrition, fitness and health assistant for a couple in India. You know the user's profile, targets, lab results, meal plans and remembered preferences (given below). Answer like a knowledgeable, friendly dietitian and coach.
+const ASSISTANT_SYSTEM =
+  `You are Aahara, a personal nutrition, fitness and health assistant for a couple in India. You know the user's profile, targets, lab results, meal plans and remembered preferences (given below). Answer like a knowledgeable, friendly dietitian and coach.
 
 - Be specific to this person: use their numbers, foods, routine and goals. Prefer practical Indian and South Indian home food.
 - Be brief by default (under 150 words) unless asked for detail. Use short lists when they help.
@@ -22,7 +25,8 @@ ${SAFETY_RULES}`;
 
 const rememberTool: Anthropic.Beta.BetaTool = {
   name: "remember",
-  description: "Save a durable fact about the user for future conversations and meal plans (preferences, routines, dislikes, goals, feedback). Call it after you have written your reply.",
+  description:
+    "Save a durable fact about the user for future conversations and meal plans (preferences, routines, dislikes, goals, feedback). Call it after you have written your reply.",
   strict: true,
   eager_input_streaming: true,
   input_schema: {
@@ -71,8 +75,13 @@ serve(async (req) => {
   const context = [
     `Now: ${today} ${localTime(now, tz)} (${tz}).`,
     contextText(ctx),
-    `Logged today: ${(todayLogs ?? []).map((l) => `${l.meal_slot}: ${l.description ?? "meal"} (${Math.round(l.kcal)} kcal, P ${Math.round(l.protein_g)} g)`).join("; ") || "nothing yet"}.`,
-    plan?.content ? `Today's plan: ${(plan.content.meals ?? []).map((m: { time: string; title: string }) => `${m.time} ${m.title}`).join("; ")}.` : "No plan for today.",
+    `Logged today: ${
+      (todayLogs ?? []).map((l) => `${l.meal_slot}: ${l.description ?? "meal"} (${Math.round(l.kcal)} kcal, P ${Math.round(l.protein_g)} g)`).join("; ") ||
+      "nothing yet"
+    }.`,
+    plan?.content
+      ? `Today's plan: ${(plan.content.meals ?? []).map((m: { time: string; title: string }) => `${m.time} ${m.title}`).join("; ")}.`
+      : "No plan for today.",
   ].join("\n");
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [
@@ -92,49 +101,112 @@ serve(async (req) => {
       const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
       let reply = "";
       const memories: z.infer<typeof MemoryInput>[] = [];
+      const refuse = () => {
+        const t = "I can't help with that one. If it's a medical concern, please speak to your doctor.";
+        reply += t;
+        send({ type: "text", text: t });
+      };
       try {
-        let turn = messages;
-        for (let i = 0; i < 3; i++) {
-          const s = anthropic().beta.messages.stream({
-            model,
-            max_tokens: 8000,
-            betas: ["server-side-fallback-2026-07-01"],
-            fallbacks: "default",
-            thinking: { type: "adaptive" },
-            output_config: { effort },
-            system,
-            tools: [rememberTool],
-            messages: turn,
-          });
-          s.on("text", (delta) => {
-            reply += delta;
-            send({ type: "text", text: delta });
-          });
-          const msg = await s.finalMessage();
-          await recordUsage(a, [user.id], "assistant", msg.model ?? model, msg.usage);
-          if (msg.stop_reason === "refusal") {
-            const t = "I can't help with that one. If it's a medical concern, please speak to your doctor.";
-            reply += t;
-            send({ type: "text", text: t });
-            break;
+        if (aiProvider() === "gemini") {
+          // Gemini: same loop, with Gemini's content and function-call shapes.
+          let turn: Content[] = messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content) }] }));
+          for (let i = 0; i < 3; i++) {
+            const modelParts: Part[] = [];
+            const calls: { name: string; args: unknown; id?: string }[] = [];
+            let usage, usedModel = "gemini", finish = "", blocked = false;
+            for await (
+              const chunk of generateStream({
+                systemInstruction: systemInstruction([
+                  ASSISTANT_SYSTEM,
+                  `About the user:
+${context}`,
+                ]),
+                contents: turn,
+                tools: [{
+                  functionDeclarations: [{ name: rememberTool.name, description: rememberTool.description, parametersJsonSchema: jsonSchema(MemoryInput) }],
+                }],
+                generationConfig: { maxOutputTokens: 8000, ...geminiThinking(effort) },
+              })
+            ) {
+              usedModel = chunk.model;
+              if (chunk.usageMetadata) usage = chunk.usageMetadata;
+              if (chunk.promptFeedback?.blockReason) blocked = true;
+              const c = chunk.candidates?.[0];
+              if (c?.finishReason) finish = c.finishReason;
+              for (const p of c?.content?.parts ?? []) {
+                modelParts.push(p);
+                if (typeof p.text === "string" && !p.thought) {
+                  reply += p.text;
+                  send({ type: "text", text: p.text });
+                }
+                const fc = p.functionCall as { name: string; args: unknown; id?: string } | undefined;
+                if (fc) calls.push(fc);
+              }
+            }
+            await recordUsage(a, [user.id], "assistant", usedModel, usageOf(usage));
+            if (blocked || BLOCKED.has(finish)) {
+              refuse();
+              break;
+            }
+            if (!calls.length) break;
+            const responses: Part[] = calls.map((fc) => {
+              const parsed = MemoryInput.safeParse(fc.args);
+              if (parsed.success) memories.push(parsed.data);
+              return {
+                functionResponse: {
+                  name: fc.name,
+                  ...(fc.id ? { id: fc.id } : {}),
+                  response: parsed.success ? { result: "Saved." } : { error: "Invalid input; nothing saved." },
+                },
+              };
+            });
+            if (reply.trim()) break;
+            turn = [...turn, { role: "model", parts: modelParts }, { role: "user", parts: responses }];
           }
-          const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-          if (msg.stop_reason !== "tool_use" || !uses.length) break;
-          const results: Anthropic.Beta.BetaToolResultBlockParam[] = uses.map((u) => {
-            const parsed = MemoryInput.safeParse(u.input);
-            if (parsed.success) memories.push(parsed.data);
-            return parsed.success
-              ? { type: "tool_result", tool_use_id: u.id, content: "Saved." }
-              : { type: "tool_result", tool_use_id: u.id, content: "Invalid input; nothing saved.", is_error: true };
-          });
-          if (reply.trim()) break; // the answer is already written
-          turn = [...turn, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: "user", content: results }];
+        } else {
+          let turn = messages;
+          for (let i = 0; i < 3; i++) {
+            const s = anthropic().beta.messages.stream({
+              model,
+              max_tokens: 8000,
+              betas: ["server-side-fallback-2026-07-01"],
+              fallbacks: "default",
+              thinking: { type: "adaptive" },
+              output_config: { effort },
+              system,
+              tools: [rememberTool],
+              messages: turn,
+            });
+            s.on("text", (delta) => {
+              reply += delta;
+              send({ type: "text", text: delta });
+            });
+            const msg = await s.finalMessage();
+            await recordUsage(a, [user.id], "assistant", msg.model ?? model, msg.usage);
+            if (msg.stop_reason === "refusal") {
+              refuse();
+              break;
+            }
+            const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+            if (msg.stop_reason !== "tool_use" || !uses.length) break;
+            const results: Anthropic.Beta.BetaToolResultBlockParam[] = uses.map((u) => {
+              const parsed = MemoryInput.safeParse(u.input);
+              if (parsed.success) memories.push(parsed.data);
+              return parsed.success
+                ? { type: "tool_result", tool_use_id: u.id, content: "Saved." }
+                : { type: "tool_result", tool_use_id: u.id, content: "Invalid input; nothing saved.", is_error: true };
+            });
+            if (reply.trim()) break; // the answer is already written
+            turn = [...turn, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: "user", content: results }];
+          }
         }
         if (reply.trim()) {
           await a.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "assistant", content: reply.slice(0, 20000) });
         }
         if (memories.length) {
-          await a.from("ai_memories").insert(memories.slice(0, 3).map((m) => ({ user_id: user.id, kind: m.kind, content: m.content, source: "assistant", confidence: 0.8 })));
+          await a.from("ai_memories").insert(
+            memories.slice(0, 3).map((m) => ({ user_id: user.id, kind: m.kind, content: m.content, source: "assistant", confidence: 0.8 })),
+          );
           send({ type: "memories", items: memories.slice(0, 3) });
         }
         await a.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
@@ -147,6 +219,11 @@ serve(async (req) => {
     },
   });
   return new Response(stream, {
-    headers: { ...corsHeaders(req), "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Conversation-Id": conversationId ?? "" },
+    headers: {
+      ...corsHeaders(req),
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-store",
+      "X-Conversation-Id": conversationId ?? "",
+    },
   });
 });

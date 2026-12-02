@@ -1,0 +1,170 @@
+// Google Gemini API provider (REST, no SDK). Used when AI_PROVIDER=gemini.
+// The key lives only in the GEMINI_API_KEY function secret.
+//
+// Free-tier quotas are per model, so calls walk a list of models: if one is
+// unavailable (404) or out of quota (429), the next is tried.
+import { z } from "zod";
+import { env, HttpError } from "./http.ts";
+
+const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+
+/** GEMINI_MODEL may be a comma-separated list, tried in order. */
+export function geminiModels(): string[] {
+  const list = (Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview,gemini-flash-latest,gemini-3.1-flash-lite")
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  return [...new Set(list)];
+}
+
+export class GeminiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+// ---- Content conversion (the app builds Anthropic-style blocks; map them to Gemini parts) ----
+
+export type Part = Record<string, unknown>;
+export interface Content {
+  role: "user" | "model";
+  parts: Part[];
+}
+
+type Block =
+  | { type: "text"; text: string }
+  | { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } }
+  | { type: string; [k: string]: unknown };
+
+export function toParts(content: string | Block[]): Part[] {
+  if (typeof content === "string") return [{ text: content }];
+  const parts: Part[] = [];
+  for (const b of content) {
+    if (b.type === "text") parts.push({ text: (b as { text: string }).text });
+    else if ((b.type === "image" || b.type === "document") && (b as { source?: { type?: string } }).source?.type === "base64") {
+      const s = (b as { source: { media_type: string; data: string } }).source;
+      parts.push({ inlineData: { mimeType: s.media_type, data: s.data } });
+    }
+  }
+  return parts;
+}
+
+/** Zod schema -> plain JSON Schema accepted by responseJsonSchema / parametersJsonSchema. */
+export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const js = z.toJSONSchema(schema, { target: "draft-2020-12", unrepresentable: "any" }) as Record<string, unknown>;
+  delete js.$schema;
+  return js;
+}
+
+// ---- HTTP ----
+
+export interface Usage {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+}
+
+export interface GenResponse {
+  candidates?: { content?: { parts?: Part[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  usageMetadata?: Usage;
+  modelVersion?: string;
+}
+
+const RETRY_NEXT = new Set([404, 429, 503]);
+
+/** POSTs to each model in turn until one accepts the request. Returns the open Response. */
+async function post(method: "generateContent" | "streamGenerateContent", body: unknown): Promise<{ res: Response; model: string }> {
+  // Tolerate stray whitespace or quotes from pasting the key into a shell.
+  const key = env("GEMINI_API_KEY").trim().replace(/^["']|["']$/g, "");
+  let last: GeminiError | null = null;
+  for (const model of geminiModels()) {
+    const url = `${BASE}/${encodeURIComponent(model)}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (e) {
+      last = new GeminiError(0, e instanceof Error ? e.message : String(e));
+      continue;
+    }
+    if (res.ok) return { res, model };
+    const text = await res.text().catch(() => "");
+    let msg = text.slice(0, 500);
+    try {
+      msg = JSON.parse(text)?.error?.message ?? msg;
+    } catch { /* not JSON */ }
+    last = new GeminiError(res.status, `${model}: ${msg}`);
+    console.error("gemini error", res.status, model, msg);
+    if (/api key/i.test(msg)) last = new GeminiError(401, msg); // Google reports a bad key as 400
+    if (!RETRY_NEXT.has(res.status)) break;
+  }
+  throw last ?? new GeminiError(500, "No Gemini model configured.");
+}
+
+export function systemInstruction(texts: string[]) {
+  return { parts: texts.filter(Boolean).map((text) => ({ text })) };
+}
+
+export async function generate(body: Record<string, unknown>): Promise<{ data: GenResponse; model: string }> {
+  const { res, model } = await post("generateContent", body);
+  const data = await res.json() as GenResponse;
+  return { data, model: data.modelVersion || model };
+}
+
+/** Streams a generateContent call; yields each SSE chunk. */
+export async function* generateStream(body: Record<string, unknown>): AsyncGenerator<GenResponse & { model: string }> {
+  const { res, model } = await post("streamGenerateContent", body);
+  if (!res.body) return;
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let idx;
+    while ((idx = buf.search(/\r?\n\r?\n/)) >= 0) {
+      const event = buf.slice(0, idx);
+      buf = buf.slice(idx).replace(/^\r?\n\r?\n/, "");
+      const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+      if (!data) continue;
+      try {
+        const chunk = JSON.parse(data) as GenResponse;
+        yield { ...chunk, model: chunk.modelVersion || model };
+      } catch {
+        console.error("gemini: unparseable SSE chunk");
+      }
+    }
+  }
+}
+
+export const BLOCKED = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT"]);
+
+export function textOf(r: GenResponse): string {
+  return (r.candidates?.[0]?.content?.parts ?? [])
+    .filter((p) => typeof p.text === "string" && !p.thought)
+    .map((p) => p.text as string).join("");
+}
+
+/** Gemini usage in the shape the app records (thinking tokens are billed as output). */
+export function usageOf(u: Usage | undefined) {
+  return {
+    input_tokens: (u?.promptTokenCount ?? 0) - (u?.cachedContentTokenCount ?? 0),
+    output_tokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+    cache_read_input_tokens: u?.cachedContentTokenCount ?? 0,
+    cache_creation_input_tokens: 0,
+  };
+}
+
+export function geminiHttpError(e: GeminiError): HttpError {
+  if (e.status === 401 || e.status === 403) return new HttpError(500, "The Gemini API key is not valid. Check GEMINI_API_KEY in the server secrets.", "ai_auth");
+  if (e.status === 429) {
+    return new HttpError(429, "The free AI quota is used up for now. Please try again later (free limits reset daily).", "ai_rate_limit");
+  }
+  if (e.status === 400) return new HttpError(502, "The AI could not process this request.", "ai_bad_request");
+  if (e.status === 0) return new HttpError(503, "Could not reach the AI service. Please try again.", "ai_connection");
+  return new HttpError(502, "The AI service had a problem. Please try again.", "ai_error");
+}

@@ -14,7 +14,7 @@ import { Alert, Button, Card, Chip, Field, Segmented, Switch, useToast } from ".
 
 const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "health_data", label: "Store my health information", help: "Required for the app to work. Turning it off stops new data being stored; delete your account to remove existing data." },
-  { kind: "ai_processing", label: "Let AI analyse my data", help: "Meal plans, food photos, report explanations, summaries and the assistant. Requests go to Anthropic's Claude API over an encrypted connection." },
+  { kind: "ai_processing", label: "Let AI analyse my data", help: "Meal plans, food photos, report explanations, summaries and the assistant. Requests go to Google's Gemini API (free tier) over an encrypted connection. On the free tier Google may use this data to improve its products and human reviewers may read it." },
   { kind: "wearable_sync", label: "Sync wearable data", help: "Lets the Android companion upload Health Connect data." },
   { kind: "partner_sharing", label: "Share with my partner", help: "Required before sharing any category. Turning it off stops all sharing immediately." },
   { kind: "notifications", label: "Notifications", help: "Reminders and agent updates." },
