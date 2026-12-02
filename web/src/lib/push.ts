@@ -34,6 +34,19 @@ export async function enablePush(userId: string): Promise<"granted" | "denied" |
   return "granted";
 }
 
+/**
+ * On each app start: if this device already allows notifications, make sure the server still has
+ * its subscription (browsers rotate them, and a lost row means reminders silently stop). Never asks.
+ */
+export async function resyncPush(userId: string): Promise<void> {
+  if (!pushSupported() || Notification.permission !== "granted") return;
+  try {
+    await enablePush(userId);
+  } catch (e) {
+    console.warn("push resync failed", e);
+  }
+}
+
 export async function disablePush(): Promise<void> {
   if (!("serviceWorker" in navigator)) return;
   const reg = await navigator.serviceWorker.ready;

@@ -1,10 +1,11 @@
-// Called by Supabase Cron every 5 minutes. Queues due work for every user,
+// Called by Supabase Cron every minute. Queues due work for every user,
 // dispatches context-aware reminders, and hands AI tasks to agent-worker.
 // Runs whether or not anyone has the app open.
 import { background, env, json, serve } from "../_shared/http.ts";
 import { adminClient, requireCronSecret } from "../_shared/supabase.ts";
 import { dispatchReminders } from "../_shared/dispatch.ts";
 import { contextTick } from "../_shared/context.ts";
+import { briefingTick } from "../_shared/briefing.ts";
 
 serve(async (req) => {
   requireCronSecret(req);
@@ -26,6 +27,13 @@ serve(async (req) => {
   } catch (e) {
     console.error("context tick failed", e);
     out.context = "error";
+  }
+
+  try {
+    out.briefings = await briefingTick(a);
+  } catch (e) {
+    console.error("briefing tick failed", e);
+    out.briefings = "error";
   }
 
   const limit = Math.min(10, Math.max(1, Number(env("AGENT_TASKS_PER_TICK", "4"))));

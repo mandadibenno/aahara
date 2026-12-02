@@ -35,7 +35,7 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
   type V = { arrived_at: string; departed_at: string | null; places: { name: string; kind: string } | null };
 
   if (intent === "tomorrow_plan") {
-    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", addDays(today, 1)).eq("status", "ready").maybeSingle();
+    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", addDays(today, 1)).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
     const meals = (plan?.content?.meals ?? []) as { slot: string; title: string; time: string }[];
     if (meals.length) confirmed.push(`Tomorrow's plan: ${meals.map((m) => `${m.slot.replace("_", " ")} at ${m.time}, ${m.title}`).join("; ")}.`);
     else confirmed.push("Tomorrow's plan isn't ready yet. It's prepared automatically in the evening.");

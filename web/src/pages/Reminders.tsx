@@ -5,6 +5,7 @@ import { useReminders, useSettings, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { enablePush, pushSupported } from "../lib/push.ts";
 import type { Reminder } from "../lib/types.ts";
+import { reminderCanSpeak, reminderSpoken } from "@core/briefing.ts";
 import { Alert, Button, Card, Field, Sheet, Switch, useToast } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
 
@@ -58,9 +59,10 @@ export function Reminders() {
     if (!list.length) return toast("Add at least one time, like 08:30.");
     if (!title.trim()) return toast("Give the reminder a name.");
     const schedule = { times: list, ...(days.length ? { days } : {}), ...(date ? { date } : {}) };
+    const announce = edit.announce ?? null;
     const res = edit?.id
-      ? await supabase.from("reminders").update({ title: title.trim(), schedule, enabled: edit.enabled }).eq("id", edit.id)
-      : await supabase.from("reminders").insert({ user_id: uid, kind, title: title.trim(), schedule, enabled: edit.enabled });
+      ? await supabase.from("reminders").update({ title: title.trim(), schedule, enabled: edit.enabled, announce }).eq("id", edit.id)
+      : await supabase.from("reminders").insert({ user_id: uid, kind, title: title.trim(), schedule, enabled: edit.enabled, announce });
     if (res.error) return toast(res.error.message);
     setEdit(null);
     void refresh();
@@ -142,6 +144,10 @@ export function Reminders() {
             )}
             {edit.kind === "medication" && <Alert tone="info">Medicine reminders follow your prescription. Change the schedule only as your doctor advised.</Alert>}
             <Switch checked={edit.enabled} onChange={(v) => setEdit({ ...edit, enabled: v })} label="Enabled" />
+            {reminderCanSpeak(edit.id ? edit.kind : kind, edit.medication_id) && (
+              <Switch checked={reminderSpoken({ ...edit, kind: edit.id ? edit.kind : kind })} onChange={(v) => setEdit({ ...edit, announce: v })}
+                label="Say it in the Alexa morning update" description="Read out on the shared Echo with the day's meals. Medicines, weigh-ins, sleep and check-ups are never read out." />
+            )}
             <Button block onClick={save}>Save</Button>
             {edit.id && <Button block variant="danger" onClick={() => remove(edit)}><Trash2 size={16} aria-hidden /> Delete</Button>}
           </div>

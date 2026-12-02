@@ -130,7 +130,7 @@ serve(async (req) => {
     return speak(`You still need ${items.length} item${items.length === 1 ? "" : "s"}: ${items.slice(0, 12).map((i) => i.name.split(",")[0]).join(", ")}${items.length > 12 ? ", and more in the app" : ""}.`);
   }
   if (intent === "DinnerIntent") {
-    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").maybeSingle();
+    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
     const dinner = (plan?.content?.meals ?? []).find((m: { slot: string }) => m.slot === "dinner") as { title: string; dishes: { name: string }[] } | undefined;
     if (!dinner) return speak("There's no dinner in today's plan yet.");
     return speak(`Tonight's dinner is ${dinner.title}: ${dinner.dishes.map((d) => d.name).join(", ")}. Portions for each of you are in the app.`);

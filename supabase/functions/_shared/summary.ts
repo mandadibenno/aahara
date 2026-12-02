@@ -54,7 +54,7 @@ async function dayMetrics(a: Admin, userId: string, date: string, tz: string) {
     a.from("wearable_daily").select("metric, value").eq("user_id", userId).eq("date", date),
     a.from("sleep_sessions").select("asleep_minutes").eq("user_id", userId).eq("sleep_date", date),
     a.from("exercise_sessions").select("duration_min, exercise_type").eq("user_id", userId).eq("session_date", date),
-    a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", date).eq("status", "ready").maybeSingle(),
+    a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", date).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const d = intake.get(date);
   const metric = (k: string) => {

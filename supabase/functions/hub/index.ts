@@ -6,6 +6,7 @@ import { HttpError, json, randomToken, readJson, serve, sha256Hex } from "../_sh
 import { adminClient, hasConsent } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { handleEvent } from "../_shared/context.ts";
+import { isArrival } from "../_shared/core/automation.ts";
 import { describeSnapshot } from "../_shared/scene.ts";
 
 interface Body {
@@ -163,14 +164,23 @@ serve(async (req) => {
         a.from("vision_requests").select("id, kind, camera, params").eq("hub_id", h.id).eq("status", "queued").gt("created_at", new Date(Date.now() - 2 * 60_000).toISOString()).order("created_at").limit(3),
         a.from("vision_requests").select("id").eq("hub_id", h.id).eq("status", "running").eq("stop_requested", true),
       ]);
-      if (vq?.length) await a.from("vision_requests").update({ status: "running", updated_at: now }).in("id", vq.map((q) => q.id));
+      // Claim atomically: only rows this call moves from "queued" are handed out, so two overlapping
+      // claims (or a restarted hub) can never get the same announcement or look request twice.
+      let vision: typeof vq = [];
+      if (vq?.length) {
+        const { data: got } = await a.from("vision_requests").update({ status: "running", updated_at: now }).in("id", vq.map((q) => q.id)).eq("status", "queued").select("id");
+        vision = vq.filter((q) => (got ?? []).some((g) => g.id === q.id));
+      }
       let announcements = queued ?? [];
       if (announcements.length && h.announcements_paused) {
-        await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", announcements.map((q) => q.id));
+        await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", announcements.map((q) => q.id)).eq("status", "queued");
         announcements = [];
       }
-      if (announcements.length) await a.from("announcements").update({ status: "sending" }).in("id", announcements.map((q) => q.id));
-      return json(req, { announcements, vision: vq ?? [], stop: (stops ?? []).map((x) => x.id) });
+      if (announcements.length) {
+        const { data: got } = await a.from("announcements").update({ status: "sending" }).in("id", announcements.map((q) => q.id)).eq("status", "queued").select("id");
+        announcements = announcements.filter((q) => (got ?? []).some((g) => g.id === q.id));
+      }
+      return json(req, { announcements, vision, stop: (stops ?? []).map((x) => x.id) });
     }
 
     case "look_image": {
@@ -204,17 +214,25 @@ serve(async (req) => {
       if (!cam?.enabled || !cam.approved_area) return json(req, { people: 0, reason: "camera not approved" });
       const img = String(body.image_b64 ?? "");
       if (img.length < 1000 || img.length > 1_400_000) throw new HttpError(413, "Snapshot missing or too large.");
+      const t0 = Date.now();
       const r = await describeSnapshot(a, h.owner_id, img, body.mime === "image/png" ? "image/png" : "image/jpeg", []);
+      const geminiMs = Date.now() - t0;
+      let arrival = false;
       if (r.people > 0) {
         const at = body.at && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at).toISOString() : new Date().toISOString();
         const zone = (cam.room || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40) || null;
+        // Greet only someone arriving: nobody seen in this room for the last half hour.
+        const { data: last } = await a.from("home_events").select("started_at").eq("hub_id", h.id).eq("camera_id", cam.id).eq("label", "person")
+          .lt("started_at", at).order("started_at", { ascending: false }).limit(1).maybeSingle();
+        arrival = isArrival(last?.started_at ?? null, at);
         await a.from("home_events").upsert({
           hub_id: h.id, camera_id: cam.id, external_id: `gemini-${cam.id}-${at.slice(0, 16)}`, label: "person",
           activity: r.activities[0]?.slice(0, 40) ?? null, zone, score: null, started_at: at, ended_at: null, person_user_id: null,
         }, { onConflict: "hub_id,external_id" });
-        for (const uid of await members(a, h)) await handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined });
+        if (arrival) for (const uid of await members(a, h)) await handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined });
       }
-      return json(req, { people: r.people, description: r.description });
+      // Timings let the hub log where a slow greeting spent its time.
+      return json(req, { people: r.people, description: r.description, arrival, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
     }
 
     case "vision_result": {

@@ -238,3 +238,18 @@ export function parseQuestion(q: string): { intent: Intent; range: "today" | "we
   if (/\b(today|happen|summary|summarise|summarize|day)\b/.test(s)) return { intent: "today", range: "today" };
   return { intent: "unknown", range };
 }
+
+// ---------- Camera arrivals ----------
+/** Minutes without anyone seen in a room before the next sighting counts as someone arriving. */
+export const ARRIVAL_GAP_MIN = 30;
+
+/**
+ * A camera sighting is an arrival (and may trigger a greeting) only when nobody was seen in that
+ * room for ARRIVAL_GAP_MIN minutes. People staying in the room are re-seen every few minutes, so
+ * they are never greeted twice, however long they stay or whatever the clock says.
+ */
+export function isArrival(lastSeenAt: string | null, at: string, gapMin = ARRIVAL_GAP_MIN): boolean {
+  if (!lastSeenAt) return true;
+  const gap = Date.parse(at) - Date.parse(lastSeenAt);
+  return gap >= gapMin * 60_000 || gap < 0;
+}

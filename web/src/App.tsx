@@ -8,6 +8,7 @@ import { Loading } from "./components/ui.tsx";
 import { Mark } from "./components/brand.tsx";
 import { useProfile } from "./lib/hooks.ts";
 import { supabase } from "./lib/supabase.ts";
+import { resyncPush } from "./lib/push.ts";
 import { AuthPage } from "./pages/Auth.tsx";
 import { NotConfigured } from "./pages/NotConfigured.tsx";
 import { Today } from "./pages/Today.tsx";
@@ -63,6 +64,8 @@ function SignedIn() {
   const { session } = useAuth();
   const loc = useLocation();
   useRealtime(session?.user.id);
+  const uid = session?.user.id;
+  useEffect(() => { if (uid) void resyncPush(uid); }, [uid]);
   if (isLoading) return <div className="main"><Loading /></div>;
   if (error || !profile) return <div className="main"><p role="alert">Could not load your profile. Check your connection and refresh.</p></div>;
   const onboarding = !profile.onboarded_at;

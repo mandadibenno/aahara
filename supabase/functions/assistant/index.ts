@@ -12,7 +12,7 @@ import { contextText, memberContext } from "../_shared/health.ts";
 import { hubFor } from "../_shared/context.ts";
 import { lookHome } from "../_shared/vision.ts";
 import type { Admin } from "../_shared/supabase.ts";
-import { localDate, localTime } from "../_shared/core/time.ts";
+import { addDays, localDate, localTime } from "../_shared/core/time.ts";
 
 const ASSISTANT_SYSTEM =
   `You are Ojas, a personal nutrition, fitness and health assistant for a couple in India. You know the user's profile, targets, lab results, meal plans and remembered preferences (given below). Answer like a knowledgeable, friendly dietitian and coach.
@@ -96,31 +96,46 @@ serve(async (req) => {
   const text = body.message?.trim() ?? "";
   if (!text) throw new HttpError(400, "Type a message.");
   if (text.length > 4000) throw new HttpError(413, "Please keep messages under 4,000 characters.");
-  await requireConsent(a, user.id, ["ai_processing"]);
-  await checkBudget(a, user.id);
-
-  let conversationId = body.conversation_id ?? null;
-  if (conversationId) {
-    const { data } = await a.from("ai_conversations").select("id").eq("id", conversationId).eq("user_id", user.id).maybeSingle();
-    if (!data) throw new HttpError(404, "Conversation not found.");
-  } else {
-    const { data, error } = await a.from("ai_conversations").insert({ user_id: user.id, title: text.slice(0, 60) }).select("id").single();
-    if (error) throw error;
-    conversationId = data.id;
-  }
-  const { data: history } = await a.from("ai_messages").select("role, content").eq("conversation_id", conversationId)
-    .order("created_at", { ascending: false }).limit(20);
-  await a.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "user", content: text });
-
-  const { data: prof } = await a.from("profiles").select("timezone").eq("id", user.id).single();
+  // Everything before the AI call runs side by side: done one after another, these lookups
+  // added a second or more before the first word.
+  const [, , { data: prof }] = await Promise.all([
+    requireConsent(a, user.id, ["ai_processing"]),
+    checkBudget(a, user.id),
+    a.from("profiles").select("timezone").eq("id", user.id).single(),
+  ]);
   const tz = prof?.timezone ?? "Asia/Kolkata";
   const now = new Date();
   const today = localDate(now, tz);
-  const ctx = await memberContext(a, user.id, today, "A");
-  const [{ data: todayLogs }, { data: plan }] = await Promise.all([
+
+  const conversation = (async () => {
+    let id = body.conversation_id ?? null;
+    let history: { role: string; content: string }[] = [];
+    if (id) {
+      const { data } = await a.from("ai_conversations").select("id").eq("id", id).eq("user_id", user.id).maybeSingle();
+      if (!data) throw new HttpError(404, "Conversation not found.");
+      const { data: h } = await a.from("ai_messages").select("role, content").eq("conversation_id", id)
+        .order("created_at", { ascending: false }).limit(20);
+      history = h ?? [];
+    } else {
+      const { data, error } = await a.from("ai_conversations").insert({ user_id: user.id, title: text.slice(0, 60) }).select("id").single();
+      if (error) throw error;
+      id = data.id as string;
+    }
+    // Saved after the history is read, so the question isn't sent twice.
+    await a.from("ai_messages").insert({ conversation_id: id, user_id: user.id, role: "user", content: text });
+    return { id: id as string, history };
+  })();
+  const planFor = (date: string) =>
+    a.from("meal_plans").select("content").contains("member_ids", [user.id]).eq("plan_date", date).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const [{ id: conversationId, history }, ctx, { data: todayLogs }, { data: plan }, { data: nextPlan }, home] = await Promise.all([
+    conversation,
+    memberContext(a, user.id, today, "A"),
     a.from("food_logs").select("meal_slot, description, kcal, protein_g").eq("user_id", user.id).eq("log_date", today),
-    a.from("meal_plans").select("content").contains("member_ids", [user.id]).eq("plan_date", today).eq("status", "ready").maybeSingle(),
+    planFor(today),
+    planFor(addDays(today, 1)),
+    homeText(a, user.id, tz, now),
   ]);
+  const meals = (p: { content: { meals?: { time: string; title: string }[] } }) => (p.content.meals ?? []).map((m) => `${m.time} ${m.title}`).join("; ");
   const context = [
     `Now: ${today} ${localTime(now, tz)} (${tz}).`,
     contextText(ctx),
@@ -128,10 +143,9 @@ serve(async (req) => {
       (todayLogs ?? []).map((l) => `${l.meal_slot}: ${l.description ?? "meal"} (${Math.round(l.kcal)} kcal, P ${Math.round(l.protein_g)} g)`).join("; ") ||
       "nothing yet"
     }.`,
-    plan?.content
-      ? `Today's plan: ${(plan.content.meals ?? []).map((m: { time: string; title: string }) => `${m.time} ${m.title}`).join("; ")}.`
-      : "No plan for today.",
-    await homeText(a, user.id, tz, now),
+    plan?.content ? `Today's plan: ${meals(plan)}.` : "No plan for today.",
+    nextPlan?.content ? `Tomorrow's plan: ${meals(nextPlan)}.` : "No plan for tomorrow yet.",
+    home,
   ].join("\n");
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [

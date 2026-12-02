@@ -100,6 +100,15 @@ Both routes are unofficial; changes on Amazon's side can interrupt them. Failed 
 - **Hourly cap:** at most 6 announcements per hour.
 - **No duplicates:** each moment is announced once (key per rule and minute; camera greetings once per household).
 
+**Camera greetings** happen on *arrival*: when a person is seen after the camera saw nobody for 30 minutes. Sitting in the room doesn't trigger repeat greetings. The hub log prints a `trace` line per check (motion → check, Gemini, rules, total seconds).
+
+### Daily updates (morning and evening)
+Set them in Ojas → Connected → Alexa → **Daily updates** (defaults: 07:00 and 21:30).
+- **Morning:** today's breakfast, lunch and dinner, anything to do before cooking, and shared reminders (groceries and meal prep by default; switch any other reminder on with "Say it in the Alexa morning update").
+- **Evening:** tomorrow's meals and what to soak or get ready before bed. If tomorrow's plan is still being made, it waits up to 10 minutes for it.
+- Built from the saved plans only (no AI call, no cost). Each plays once per day (the database refuses a second copy, so a hub restart can't replay it); an update not collected within 20 minutes is dropped rather than played late. Inside the hub's quiet hours it is skipped and the history says why.
+- Never spoken: weight, calories, lab results, reports, medicines, weigh-ins, sleep and check-ups.
+
 **Languages:** English and Hindi (set the Echo's language to Hindi for Hindi). **Telugu isn't available**: Alexa has no Telugu voice or skill locale.
 
 ### Two-way voice (Alexa skill)

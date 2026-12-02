@@ -6,7 +6,7 @@ import { bmi, bmiCategoryAsian, checkTargetWeight, detectPlateau, roadmap, trend
 import { allergyTags, evaluateLab, foodConflicts, labTrend } from "./safety.ts";
 import { evaluateReminder, nextFireAt } from "./reminders.ts";
 import type { ReminderContext, ReminderRow } from "./reminders.ts";
-import { balancePlan, groceryTotals, memberDayTotals, validatePlan } from "./planner.ts";
+import { balancePlan, fixPieceAmounts, groceryTotals, memberDayTotals, validatePlan } from "./planner.ts";
 import type { DayPlan } from "./planner.ts";
 import { FOOD_INDEX, FOODS } from "./foods-data.ts";
 import { dedupeMeasurements, dedupeSessions, overlapRatio, validateIngest } from "./wearables.ts";
@@ -329,5 +329,32 @@ describe("wearables", () => {
       [{ external_id: "b", measured_at: "2026-12-01T01:04:00Z", value: 77.7 }, { external_id: "c", measured_at: "2026-12-02T01:00:00Z", value: 77.4 }],
     );
     expect(kept.map((k) => k.external_id)).toEqual(["c"]);
+  });
+});
+
+describe("plan portion safety", () => {
+  // Regression: a live plan wrote tea as 150 (ml) per person; tea is counted in cups, so the day came
+  // out at ~9,500 kcal for a 1,830 kcal target.
+  const target = (member_id: string, kcal: number) => ({ member_id, kcal, protein_g: 20, fibre_g: 10, kcal_floor: kcal * 0.8 });
+  const day = (teaAmount: number, member = "a"): DayPlan => ({
+    rationale: "",
+    meals: [
+      { slot: "early", time: "06:30", title: "Tea", dishes: [{ name: "Tea", portions: [{ member_id: member, ingredients: [{ food_key: "tea_milk_half_sugar", amount: teaAmount }] }] }] },
+      { slot: "lunch", time: "13:00", title: "Rice and dal", dishes: [{ name: "Rice and dal", portions: [{ member_id: member, ingredients: [{ food_key: "rice_cooked", amount: 250 }, { food_key: "toor_dal", amount: 40 }, { food_key: "oil", amount: 10 }] }] }] },
+    ],
+  });
+  it("reads an impossible piece count as grams/ml", () => {
+    const p = day(150);
+    const notes = fixPieceAmounts(p, FOOD_INDEX);
+    expect(p.meals[0].dishes[0].portions[0].ingredients[0].amount).toBe(1);
+    expect(notes).toHaveLength(1);
+    const ok = day(2);
+    expect(fixPieceAmounts(ok, FOOD_INDEX)).toEqual([]);
+    expect(ok.meals[0].dishes[0].portions[0].ingredients[0].amount).toBe(2);
+  });
+  it("never leaves a day far above the person's target", () => {
+    const p = day(10); // ten cups is a real piece count, but a lot of calories with a small target
+    const { plan } = balancePlan(p, FOOD_INDEX, [target("a", 600)]);
+    expect(memberDayTotals(plan, "a", FOOD_INDEX).kcal).toBeLessThanOrEqual(600 * 1.15);
   });
 });

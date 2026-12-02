@@ -279,6 +279,27 @@ describe("location, hub and automations", () => {
     await asUser(db, P, () => rows("update public.hub_devices set enabled = true, approved_area = true where hub_id = $1", [hub]));
     await expect(asUser(db, P, () => rows("insert into public.announcements (hub_id, text, source, dedupe_key) values ($1, 'hi', 'x', 'k')", [hub]))).rejects.toThrow(/permission denied|row-level security/);
   });
+  it("lets household members set the daily Alexa update times, and plays each update once", async () => {
+    const hub = (await rows<{ id: string }>("select id from public.hubs limit 1"))[0].id;
+    await asUser(db, P, () => rows("update public.hubs set brief_morning_at = '06:45', brief_evening_enabled = false where id = $1", [hub]));
+    expect((await rows<{ brief_morning_at: string; brief_evening_enabled: boolean }>("select brief_morning_at, brief_evening_enabled from public.hubs where id = $1", [hub]))[0])
+      .toEqual({ brief_morning_at: "06:45:00", brief_evening_enabled: false });
+    expect(await asUser(db, S, () => rows("update public.hubs set brief_morning_at = '03:00' where id = $1 returning id", [hub]))).toHaveLength(0);
+    // The same update for the same day can't be queued twice (e.g. after the scheduler or hub restarts).
+    const long = "Good morning! ".repeat(50);
+    await rows("insert into public.announcements (hub_id, text, source, dedupe_key) values ($1, $2, 'Morning update', 'brief:morning:2026-12-04')", [hub, long.trim()]);
+    await expect(rows("insert into public.announcements (hub_id, text, source, dedupe_key) values ($1, 'again', 'Morning update', 'brief:morning:2026-12-04')", [hub])).rejects.toThrow(/duplicate key/);
+    // A claim only takes rows still queued, so two collectors can't both speak one message.
+    const first = await rows("update public.announcements set status = 'sending' where hub_id = $1 and status = 'queued' returning id", [hub]);
+    const second = await rows("update public.announcements set status = 'sending' where hub_id = $1 and status = 'queued' returning id", [hub]);
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(0);
+  });
+  it("lets people choose whether a reminder is read out", async () => {
+    const r = (await rows<{ id: string }>("insert into public.reminders (user_id, kind, title, schedule) values ($1, 'grocery', 'Groceries', '{\"times\":[\"18:00\"]}') returning id", [P]))[0].id;
+    await asUser(db, P, () => rows("update public.reminders set announce = false where id = $1", [r]));
+    expect((await rows<{ announce: boolean }>("select announce from public.reminders where id = $1", [r]))[0].announce).toBe(false);
+  });
   it("keeps automation rules and their history personal", async () => {
     await asUser(db, P, () => rows(`insert into public.automation_rules (user_id, name, trigger, actions) values ($1, 'Tea', '{"event":"schedule","at":"16:00"}', '[{"type":"notify","purpose":"hydration"}]')`, [P]));
     expect(await asUser(db, N, () => rows("select * from public.automation_rules where user_id = $1", [P]))).toHaveLength(0);

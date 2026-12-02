@@ -110,7 +110,7 @@ export function usePlan(date: string) {
     queryKey: ["plan", uid, date],
     enabled: !!uid,
     queryFn: () => rows<MealPlanRow | null>(
-      supabase.from("meal_plans").select("*").contains("member_ids", [uid]).eq("plan_date", date).eq("status", "ready").maybeSingle(),
+      supabase.from("meal_plans").select("*").contains("member_ids", [uid]).eq("plan_date", date).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ),
   });
 }

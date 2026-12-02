@@ -172,6 +172,8 @@ export interface Reminder {
   enabled: boolean;
   next_fire_at: string | null;
   medication_id: string | null;
+  /** Read out in the Alexa morning update? null = the default for its kind. */
+  announce?: boolean | null;
 }
 
 export interface HouseholdMember {

@@ -6,6 +6,7 @@ import { addDays } from "@core/time.ts";
 import { formatAmount } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanDish, PlanMeal } from "@core/planner.ts";
+import { prepTasks } from "@core/briefing.ts";
 import { useAgentTask, useFoodLogs, useHousehold, usePlan, useUserId } from "../lib/hooks.ts";
 import { callFunction } from "../lib/api.ts";
 import { fmt, shortDate, SLOT_LABEL } from "../lib/format.ts";
@@ -100,6 +101,8 @@ export function PlanPage() {
   }
 
   const totals = shown ? plan.data?.member_totals[shown] : null;
+  // Plans list their own prep; older plans fall back to soaking and batter worked out from the ingredients.
+  const prep = plan.data ? { night: prepTasks(plan.data.content, "night_before"), morning: prepTasks(plan.data.content, "morning") } : { night: [], morning: [] };
 
   return (
     <div className="stack stack-lg">
@@ -151,6 +154,15 @@ export function PlanPage() {
             {view === "cook" && <p className="small muted">Quantities are the total to cook for everyone. Weigh raw rice, dal, atta and meat; serve each person their portion.</p>}
           </Card>
 
+          {(prep.night.length > 0 || prep.morning.length > 0) && (
+            <Card title="Prepare ahead">
+              <div className="stack" style={{ ["--gap" as string]: "var(--s-2)" }}>
+                {prep.night.length > 0 && <div className="small"><span className="bold">The night before:</span> {prep.night.join("; ")}.</div>}
+                {prep.morning.length > 0 && <div className="small"><span className="bold">In the morning:</span> {prep.morning.join("; ")}.</div>}
+              </div>
+            </Card>
+          )}
+
           <div className="stack">
             {plan.data.content.meals.map((meal) => {
               const mine = shown ? portionFor(meal, shown) : [];
@@ -181,6 +193,15 @@ export function PlanPage() {
                             Serve: {row.dish.portions.map((p) => `${nameOf(p.member_id)} ${p.serving_hint ?? ""}`.trim()).join(" · ")}
                           </div>
                         )}
+                        {(() => {
+                          const steps = (row.dish ?? meal.dishes.find((d) => d.name === row.name))?.steps ?? [];
+                          return steps.length > 0 && (
+                            <details style={{ marginTop: 4 }}>
+                              <summary className="xs" style={{ cursor: "pointer", color: "var(--primary)" }}>How to cook</summary>
+                              <ol className="xs" style={{ margin: "4px 0 0", paddingLeft: 18 }}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                            </details>
+                          );
+                        })()}
                       </div>
                     ))}
                   </div>

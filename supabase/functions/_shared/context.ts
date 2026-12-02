@@ -6,7 +6,7 @@ import {
   conditionsHold, dedupeKey, defaultRules, durationText, fill, gate, matchesTrigger, nextMode, speakerSafe, TEMPLATES, timeBetween,
 } from "./core/automation.ts";
 import type { Action, ContextEvent, Facts, Mode, Purpose, Rule } from "./core/automation.ts";
-import { localDate, localTime } from "./core/time.ts";
+import { localDate, localTime, zonedToUtc } from "./core/time.ts";
 import { structured } from "./ai.ts";
 import { notify } from "./push.ts";
 import { hasConsent } from "./supabase.ts";
@@ -100,7 +100,11 @@ async function word(a: Admin, w: Wording): Promise<{ text: string; ai: boolean }
   const aiPurposes: Purpose[] = ["welcome_home", "morning_greeting", "office_end", "gym_start", "gym_end"];
   if (!aiPurposes.includes(w.purpose) || !(await hasConsent(a, w.person.id, "ai_processing"))) return { text: fallback, ai: false };
   try {
-    const { data } = await structured({
+    // Spoken greetings are time-critical: a fast model, and the template if Gemini takes over 6 s.
+    const WORDING_LIMIT_MS = 6_000;
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("wording took too long")), WORDING_LIMIT_MS));
+    const { data } = await Promise.race([timeout, structured({
+      fast: w.spoken,
       admin: a,
       task: `context_${w.purpose}`,
       billTo: [w.person.id],
@@ -111,7 +115,7 @@ async function word(a: Admin, w: Wording): Promise<{ text: string; ai: boolean }
       schema: Msg,
       effort: "low",
       maxTokens: 2000,
-    });
+    })]);
     const text = data.message.trim().replace(/\s+/g, " ").slice(0, 300);
     if (!text || (w.spoken && !speakerSafe(text).ok)) return { text: fallback, ai: false };
     return { text, ai: true };
@@ -137,7 +141,7 @@ async function extraFor(a: Admin, p: Person, e: ContextEvent, purpose: Purpose):
     if (prof?.allergies?.length) x.avoid = prof.allergies.join(", ");
   }
   if (purpose === "welcome_home" || purpose === "office_end") {
-    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [p.id]).eq("plan_date", today).eq("status", "ready").maybeSingle();
+    const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [p.id]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
     const dinner = plan?.content?.meals?.find((m: { slot: string }) => m.slot === "dinner") as { title: string } | undefined;
     if (dinner) x.dinner = dinner.title;
   }
@@ -163,7 +167,9 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
   let ran = 0;
   for (const rule of matching) {
     const record = (outcome: "done" | "skipped" | "failed", reason?: string, details: Record<string, unknown> = {}) =>
-      a.from("automation_runs").insert({ user_id: userId, rule_id: rule.id, rule_name: rule.name, trigger_event: e.type, outcome, reason: reason ?? null, details });
+      a.from("automation_runs").insert({ user_id: userId, rule_id: rule.id, rule_name: rule.name, trigger_event: e.type, outcome, reason: reason ?? null, details: e.type === "schedule" ? { ...details, at: e.time } : details });
+    // A scheduled rule runs once per scheduled moment, however many ticks see it.
+    if (e.type === "schedule" && rule.last_run_at && Date.parse(rule.last_run_at) >= Date.parse(e.at)) continue;
     if (late) { await record("skipped", "event arrived late, history updated silently"); continue; }
     const cond = conditionsHold(rule.conditions ?? [], f);
     if (!cond.ok) { await record("skipped", cond.failed); continue; }
@@ -209,8 +215,9 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
           if (!speakerSafe(text).ok) { done.push("message not safe for a shared speaker, not spoken"); continue; }
           const { error } = await a.from("announcements").insert({
             hub_id: hub.id, user_id: userId, text, lang: p.voiceLanguage, priority: rule.priority, source: rule.name.slice(0, 60), ai_generated: ai,
-            // Camera moments are household-wide: greet once even if both of you have the rule.
-            dedupe_key: e.type === "camera.person" ? `cam:${act.purpose}:${e.zone ?? ""}:${e.at.slice(0, 13)}` : dedupeKey(rule.id, e), expires_at: new Date(now.getTime() + 10 * 60_000).toISOString(),
+            // Camera moments are household-wide: one arrival (same moment) is greeted once even if both of you
+            // have the rule. Repeats while someone stays in the room are stopped earlier, by isArrival().
+            dedupe_key: e.type === "camera.person" ? `cam:${act.purpose}:${e.zone ?? ""}:${e.at.slice(0, 16)}` : dedupeKey(rule.id, e), expires_at: new Date(now.getTime() + 10 * 60_000).toISOString(),
           });
           done.push(error && /duplicate/i.test(error.message) ? "already announced" : error ? `announce failed: ${error.message}` : "queued for Alexa");
         }
@@ -250,7 +257,7 @@ export async function applyTransition(a: Admin, userId: string, t: { place_id: s
   return { visit: open.id, minutes: Math.round(minutes), ...r };
 }
 
-// ---------- Every 5 minutes from agent-tick ----------
+// ---------- Every minute from agent-tick ----------
 export async function contextTick(a: Admin, now = new Date()): Promise<Record<string, number>> {
   const out = { schedule: 0, still: 0, autoclosed: 0, expired: 0 };
   // Scheduled rules: fire once in the 5-minute window that contains their time.
@@ -265,7 +272,13 @@ export async function contextTick(a: Admin, now = new Date()): Promise<Record<st
       const nowMin = Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
       const atMin = Number(at.slice(0, 2)) * 60 + Number(at.slice(3, 5));
       if (nowMin >= atMin && nowMin - atMin < 5) {
-        await handleEvent(a, uid, { type: "schedule", at: now.toISOString(), time: at }, now);
+        // The event time is the scheduled moment itself (not "now"), so the 1-minute tick finds the
+        // same event up to 5 times and handleEvent runs each rule only once for it.
+        const scheduled = zonedToUtc(localDate(now, tz), at, tz).toISOString();
+        const { count: handled } = await a.from("automation_runs").select("id", { count: "exact", head: true })
+          .eq("user_id", uid).eq("trigger_event", "schedule").gte("created_at", scheduled).contains("details", { at });
+        if (handled) continue;
+        await handleEvent(a, uid, { type: "schedule", at: scheduled, time: at }, now);
         out.schedule++;
       }
     }

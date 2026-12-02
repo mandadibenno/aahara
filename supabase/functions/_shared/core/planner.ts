@@ -30,7 +30,16 @@ export interface PlanPortion {
 export interface PlanDish {
   name: string;
   notes?: string | null;
+  /** Short cooking steps for the whole dish (plans made before 2026-12-03 have none). */
+  steps?: string[];
   portions: PlanPortion[];
+}
+
+/** Work to do ahead: soak, ferment, thaw, marinate, chop. "night_before" is done the evening before the plan date. */
+export interface PrepTask {
+  when: "night_before" | "morning";
+  task: string;
+  for_slot?: MealSlot | null;
 }
 
 export interface PlanMeal {
@@ -44,6 +53,7 @@ export interface PlanMeal {
 export interface DayPlan {
   rationale: string;
   meals: PlanMeal[];
+  prep_ahead?: PrepTask[];
 }
 
 export interface MemberTarget {
@@ -176,6 +186,28 @@ export interface BalanceReport {
  * 4. never below the member's calorie floor.
  * Amounts are then rounded to practical kitchen quantities.
  */
+/** The most pieces of one food anyone eats at a sitting. A bigger "piece" amount is really grams or ml. */
+export const MAX_PIECES = 12;
+
+/**
+ * The AI sometimes writes grams or ml for a piece food (tea 150 = "150 ml", read as 150 cups). Converts
+ * such amounts back to pieces using the food's piece weight; returns a note for each fix.
+ */
+export function fixPieceAmounts(plan: DayPlan, foods: Map<string, FoodLike>): string[] {
+  const notes: string[] = [];
+  for (const m of plan.meals) for (const d of m.dishes) for (const p of d.portions) for (const i of p.ingredients) {
+    const f = foods.get(i.food_key);
+    if (!f || f.unit !== "pc" || i.amount <= MAX_PIECES) continue;
+    const pieces = f.grams_per_piece ? Math.max(1, Math.round(i.amount / f.grams_per_piece)) : 1;
+    notes.push(`${f.name}: ${i.amount} read as ${pieces} piece${pieces === 1 ? "" : "s"}.`);
+    i.amount = Math.min(pieces, MAX_PIECES);
+  }
+  return notes;
+}
+
+/** After balancing, a day more than this far over target is scaled down as a whole. */
+const OVER_LIMIT = 1.15;
+
 export function balancePlan(
   input: DayPlan,
   foods: Map<string, FoodLike>,
@@ -223,6 +255,14 @@ export function balancePlan(
       roundMember(plan, t.member_id, foods);
     }
     let after = memberDayTotals(plan, t.member_id, foods);
+    // Last resort: staples and oil couldn't bring the day down (e.g. a huge snack), so shrink everything.
+    if (after.kcal > t.kcal * OVER_LIMIT) {
+      const k = t.kcal / after.kcal;
+      scaleMember(plan, t.member_id, foods, () => true, k);
+      roundMember(plan, t.member_id, foods);
+      changes.push(`all portions ×${k.toFixed(2)}`);
+      after = memberDayTotals(plan, t.member_id, foods);
+    }
     if (after.kcal < t.kcal_floor) {
       const staples = sumWhere(plan, t.member_id, foods, isStaple, "kcal");
       if (staples > 0) {

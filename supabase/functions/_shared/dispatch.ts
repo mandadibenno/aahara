@@ -52,7 +52,7 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
           a.from("wearable_daily").select("value").eq("user_id", userId).eq("date", today).eq("metric", "steps").maybeSingle(),
           a.from("weight_logs").select("id").eq("user_id", userId).gte("measured_at", midnight).limit(1),
           a.from("nutrition_targets").select("water_ml").eq("user_id", userId).lte("effective_date", today).order("effective_date", { ascending: false }).limit(1).maybeSingle(),
-          a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").maybeSingle(),
+          a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         ]);
         plan = planRow.data?.content ?? null;
         ctx = {

@@ -349,7 +349,13 @@ async function coachOnce() {
   }
 }
 
-async function announceOnce() {
+let announcing = null;
+/** One collection at a time (the poll and "someone just arrived" can both ask). */
+function announceOnce() {
+  announcing ??= announceRun().finally(() => { announcing = null; });
+  return announcing;
+}
+async function announceRun() {
   if (!settings) return;
   const { announcements, vision, stop } = await cloud("claim");
   if (vision?.length || stop?.length) await handleVision(vision, stop);
@@ -375,7 +381,7 @@ const lastCheck = new Map(); // camera -> { at, people }
 let daily = { day: "", count: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function presenceCheck(camera) {
+async function presenceCheck(camera, trigger = { source: "poll", motionAt: Date.now() }) {
   if (!settings?.scene_ai || !settings.vision.allowed) return;
   if (!settings.cameras.some((c) => c.external_id === camera)) return;
   const prev = lastCheck.get(camera);
@@ -389,13 +395,17 @@ async function presenceCheck(camera) {
   lastCheck.set(camera, { ...prev, at: Date.now(), people: prev?.people ?? 0 });
   daily.count++;
   try {
+    const started = Date.now();
     const snap = await fetch(`${FRIGATE}/api/${camera}/latest.jpg?height=480`, { signal: AbortSignal.timeout(15_000) });
     if (!snap.ok) throw new Error(`snapshot ${snap.status}`);
     const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
     const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString() });
     const people = r.people ?? 0;
     lastCheck.set(camera, { at: Date.now(), people, empties: people ? 0 : (prev?.empties ?? 0) + 1 });
-    log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people. ${r.description ?? ""}`);
+    log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people${r.arrival ? " (arrival)" : ""}. ${r.description ?? ""}`);
+    // Where the time went, from the first movement to the answer (seconds).
+    const sec = (ms) => (ms / 1000).toFixed(1);
+    log(`trace ${trigger.source}: motion->check ${sec(started - trigger.motionAt)}s, gemini ${sec(r.gemini_ms ?? 0)}s, rules ${sec(r.rules_ms ?? 0)}s, total ${sec(Date.now() - trigger.motionAt)}s`);
     // Someone is here: fetch the greeting now instead of waiting for the next 8-second poll.
     if (people) setTimeout(() => void announceOnce().catch((e) => log("announce failed:", e.message)), 1500);
   } catch (e) {
@@ -416,7 +426,9 @@ function startMqtt() {
       // Fresh movement after a quiet spell: forget the empty-room back-off.
       const prev = lastCheck.get(m[1]);
       if (prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
-      void presenceCheck(m[1]);
+      // Wait a moment so the snapshot shows the person, not just the door opening.
+      const motionAt = Date.now();
+      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt }), 2500);
     }
   });
 }
@@ -430,7 +442,8 @@ async function motionOnce() {
     const res = await fetch(`${FRIGATE}/api/${c.external_id}/recordings?after=${now - 30}&before=${now}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (!res?.ok) continue;
     const segs = await res.json().catch(() => []);
-    if (Array.isArray(segs) && segs.some((x) => (x.motion ?? 0) > 0)) await presenceCheck(c.external_id);
+    const moving = Array.isArray(segs) ? segs.filter((x) => (x.motion ?? 0) > 0) : [];
+    if (moving.length) await presenceCheck(c.external_id, { source: "recordings", motionAt: Math.min(...moving.map((x) => x.start_time * 1000)) });
   }
 }
 async function flushEvents() {

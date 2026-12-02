@@ -81,7 +81,10 @@ const RETRY_NEXT = new Set([404, 429, 500, 503]);
 
 /** POSTs to each model in turn until one accepts the request. Returns the open Response. */
 type PostOptions = { models?: string[]; quick?: boolean };
-async function post(method: "generateContent" | "streamGenerateContent", body: unknown, opts: PostOptions = {}): Promise<{ res: Response; model: string }> {
+/** How long a streamed reply may take to start, and how long it may then go silent. */
+export const STREAM_START_MS = 20_000;
+export const STREAM_IDLE_MS = 30_000;
+async function post(method: "generateContent" | "streamGenerateContent", body: unknown, opts: PostOptions = {}): Promise<{ res: Response; model: string; abort: () => void }> {
   // Tolerate stray whitespace or quotes from pasting the key into a shell.
   const key = env("GEMINI_API_KEY").trim().replace(/^["']|["']$/g, "");
   let last: GeminiError | null = null;
@@ -100,19 +103,25 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
     if (remaining < 3_000) break;
     const url = `${BASE}/${encodeURIComponent(model)}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
     let res: Response;
+    // A stream must START within STREAM_START_MS (a busy model can sit silent for minutes while the
+    // next one would answer at once); once started, generateStream watches for it going quiet.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), stream ? STREAM_START_MS : Math.min(remaining, opts.quick ? 20_000 : 60_000));
     try {
       res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
-        // A streamed chat reply keeps the connection open while it writes, so it gets longer.
-        signal: AbortSignal.timeout(stream ? 180_000 : Math.min(remaining, opts.quick ? 20_000 : 60_000)),
+        signal: ctrl.signal,
       });
     } catch (e) {
-      last = new GeminiError(0, e instanceof Error ? e.message : String(e));
+      clearTimeout(timer);
+      last = new GeminiError(0, ctrl.signal.aborted ? `${model}: no answer in time` : e instanceof Error ? e.message : String(e));
+      console.error("gemini", last.message);
       continue;
     }
-    if (res.ok) return { res, model };
+    if (stream) clearTimeout(timer);
+    if (res.ok) return { res, model, abort: () => ctrl.abort() };
     const text = await res.text().catch(() => "");
     let msg = text.slice(0, 500);
     try {
@@ -139,12 +148,25 @@ export async function generate(body: Record<string, unknown>, opts?: PostOptions
 
 /** Streams a generateContent call; yields each SSE chunk. */
 export async function* generateStream(body: Record<string, unknown>): AsyncGenerator<GenResponse & { model: string }> {
-  const { res, model } = await post("streamGenerateContent", body);
+  const { res, model, abort } = await post("streamGenerateContent", body);
   if (!res.body) return;
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   while (true) {
-    const { value, done } = await reader.read();
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const quiet = new Promise<never>((_, reject) => {
+      idle = setTimeout(() => {
+        abort();
+        reject(new GeminiError(504, `${model}: the reply stopped part-way`));
+      }, STREAM_IDLE_MS);
+    });
+    let step: ReadableStreamReadResult<string>;
+    try {
+      step = await Promise.race([reader.read(), quiet]);
+    } finally {
+      clearTimeout(idle);
+    }
+    const { value, done } = step;
     if (done) break;
     buf += value;
     let idx;
@@ -187,7 +209,12 @@ export function geminiHttpError(e: GeminiError): HttpError {
     return new HttpError(429, "The free AI quota is used up for now. Please try again later (free limits reset daily).", "ai_rate_limit");
   }
   if (e.status === 400) return new HttpError(502, "The AI could not process this request.", "ai_bad_request");
-  if (e.status === 0) return new HttpError(503, "Could not reach the AI service. Please try again.", "ai_connection");
+  if (e.status === 0) {
+    return /in time/.test(e.message)
+      ? new HttpError(503, "Google Gemini is very busy right now. Please try again in a minute.", "ai_busy")
+      : new HttpError(503, "Could not reach the AI service. Please try again.", "ai_connection");
+  }
+  if (e.status === 504) return new HttpError(504, "The AI stopped part-way through. Please try again.", "ai_timeout");
   if (e.status === 503 || e.status === 500) return new HttpError(503, "Google Gemini is very busy right now. Please try again in a minute.", "ai_busy");
   return new HttpError(502, "The AI service had a problem. Please try again.", "ai_error");
 }

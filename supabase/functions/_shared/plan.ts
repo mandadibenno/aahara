@@ -7,7 +7,7 @@ import { checkBudget, SAFETY_RULES, structured } from "./ai.ts";
 import type { Effort } from "./ai.ts";
 import { contextText, FOOD_CATALOG, loadFoods, memberContext } from "./health.ts";
 import type { MemberContext } from "./health.ts";
-import { balancePlan, MEAL_SLOTS, validatePlan } from "./core/planner.ts";
+import { balancePlan, fixPieceAmounts, MEAL_SLOTS, validatePlan } from "./core/planner.ts";
 import type { DayPlan, MemberTarget } from "./core/planner.ts";
 import { foodConflicts } from "./core/safety.ts";
 import { roundNutrients } from "./core/nutrition.ts";
@@ -28,10 +28,13 @@ How to plan:
 - Respect allergies and diet type strictly. Use the medical context to choose foods, never to treat: low HDL → more fish, nuts, fibre, fewer refined carbs and fried foods; raised HbA1c or glucose → lower glycaemic load and measured rice; low haemoglobin or ferritin → iron-rich foods with vitamin C; high uric acid → avoid organ meats and very large protein loads.
 - Use yesterday's intake, activity and sleep. After an active day or short sleep, keep hunger in check with protein and fibre. Never "make up" for overeating by planning below the calorie floor.
 - Vary dishes from the last 7 days.
-- Use ONLY food_key values from the catalogue below, or custom foods listed in the request. Amounts are grams for "100 g" foods, millilitres for "100 ml" foods and a number of pieces for "piece" foods. Build home-cooked dishes from raw ingredients (pesarattu = moong_whole + oil + onion; dal = toor_dal + tomato + oil). Piece items such as idli, dosa, phulka, jowar_roti and egg are fine. Model tea or coffee as milk_toned + sugar if the person drinks it.
+- Use ONLY food_key values from the catalogue below, or custom foods listed in the request. Amounts are grams for "100 g" foods, millilitres for "100 ml" foods and a number of pieces for "piece" foods. Build home-cooked dishes from raw ingredients (pesarattu = moong_whole + oil + onion; dal = toor_dal + tomato + oil). Piece items such as idli, dosa, phulka, jowar_roti and egg are fine; a piece amount is a count (tea_milk_half_sugar 1 = one cup), never grams or ml. Model tea or coffee as milk_toned + sugar if the person drinks it.
+- Meal titles name the actual food ("Pesarattu with curd", "Rice, tomato pappu and beans poriyal"), never vague labels like "Healthy lunch" or "Light dinner".
 - Every meal gets a short, practical "swap": a cheaper or quicker alternative with similar nutrition.
 - serving_hint is a kitchen measure, e.g. "1 katori (150 ml)", "2 medium", "3 phulkas".
 - rationale: one to three short sentences, in plain language, on what you adjusted for today and why.
+- steps: for each cooked dish, 2 to 5 short home-cooking steps for the whole household quantity (about 12 words each). Ready-made or raw items (fruit, curd, milk, tea) get no steps.
+- prep_ahead: work that must happen ahead, as short spoken-style tasks (under 12 words, no amounts): "night_before" for soaking dals or chana, setting curd, fermenting batter, thawing; "morning" for chopping or packing the lunchbox. Leave it empty if nothing needs doing ahead. Never mention health, weight or medical reasons.
 
 ${SAFETY_RULES}
 
@@ -49,6 +52,7 @@ function planSchema(labels: [string, ...string[]]) {
       dishes: z.array(z.object({
         name: z.string(),
         notes: z.string().nullable(),
+        steps: z.array(z.string()).max(6),
         portions: z.array(z.object({
           person: z.enum(labels),
           serving_hint: z.string().nullable(),
@@ -56,6 +60,11 @@ function planSchema(labels: [string, ...string[]]) {
         })),
       })),
     })),
+    prep_ahead: z.array(z.object({
+      when: z.enum(["night_before", "morning"]),
+      task: z.string(),
+      for_slot: z.enum(MEAL_SLOTS).nullable(),
+    })).max(6),
   });
 }
 
@@ -118,6 +127,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
       dishes: m.dishes.map((d) => ({
         name: d.name,
         notes: d.notes,
+        steps: (d.steps ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 6),
         portions: d.portions.map((p) => ({
           member_id: labelToId.get(p.person) ?? "",
           serving_hint: p.serving_hint,
@@ -131,6 +141,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
         })),
       })),
     })),
+    prep_ahead: (data.prep_ahead ?? []).map((p) => ({ when: p.when, task: p.task.trim().slice(0, 120), for_slot: p.for_slot ?? null })).filter((p) => p.task),
   };
 
   for (const ctx of contexts) {
@@ -159,6 +170,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     fibre_g: c.targets.targets.fibre_g,
     kcal_floor: c.targets.floor,
   }));
+  warnings.push(...fixPieceAmounts(plan, foods));
   const balanced = balancePlan(plan, foods, targets);
   const memberTotals: Record<string, unknown> = {};
   for (const c of contexts) {
@@ -172,12 +184,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     };
   }
 
-  const supersede = a.from("meal_plans").update({ status: "superseded" }).eq("plan_date", req.date).eq("status", "ready");
-  const { error: supErr } = req.householdId
-    ? await supersede.eq("household_id", req.householdId)
-    : await supersede.is("household_id", null).eq("owner_id", req.ownerId);
-  if (supErr) throw supErr;
-  const { data: row, error } = await a.from("meal_plans").insert({
+  const row = {
     plan_date: req.date,
     household_id: req.householdId,
     owner_id: req.ownerId,
@@ -187,7 +194,19 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     member_totals: memberTotals,
     rationale: plan.rationale,
     model,
-  }).select("id").single();
+  };
+  // The database allows one ready plan per household (or person) and day. If another plan job
+  // finished between our supersede and insert, replace that one too instead of failing the job.
+  for (let attempt = 0; ; attempt++) {
+    await supersedePlans(a, req.date, req.householdId, req.ownerId);
+    const { data, error } = await a.from("meal_plans").insert(row).select("id").single();
+    if (!error) return { planId: data.id, members: eligible, warnings };
+    if (error.code !== "23505" || attempt >= 2) throw error;
+  }
+}
+
+async function supersedePlans(a: Admin, date: string, householdId: string | null, ownerId: string): Promise<void> {
+  const q = a.from("meal_plans").update({ status: "superseded" }).eq("plan_date", date).eq("status", "ready");
+  const { error } = householdId ? await q.eq("household_id", householdId) : await q.is("household_id", null).eq("owner_id", ownerId);
   if (error) throw error;
-  return { planId: row.id, members: eligible, warnings };
 }

@@ -83,6 +83,8 @@ function Speaking({ hub }: { hub: Hub }) {
         </Card>
       )}
 
+      {hub.alexa_provider !== "none" && <DailyUpdates hub={hub} />}
+
       <Card title="Announcement history">
         {history.data?.length ? (
           <div className="list">
@@ -100,6 +102,48 @@ function Speaking({ hub }: { hub: Hub }) {
         ) : <p className="small muted">Nothing announced yet.</p>}
       </Card>
     </>
+  );
+}
+
+type BriefField = "brief_morning_enabled" | "brief_morning_at" | "brief_evening_enabled" | "brief_evening_at";
+
+/** Morning and evening spoken updates on the shared Echo. Built from saved plans and shared reminders only. */
+function DailyUpdates({ hub }: { hub: Hub }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  async function set(patch: Partial<Pick<Hub, BriefField>>) {
+    const { error } = await supabase.from("hubs").update(patch).eq("id", hub.id);
+    if (error) return toast(error.message);
+    void qc.invalidateQueries({ queryKey: ["hub"] });
+  }
+  const inQuiet = (t: string) => {
+    const [s, e, x] = [hub.quiet_start.slice(0, 5), hub.quiet_end.slice(0, 5), t.slice(0, 5)];
+    return s <= e ? x >= s && x < e : x >= s || x < e;
+  };
+  const row = (kind: "morning" | "evening", title: string, what: string) => {
+    const on = hub[`brief_${kind}_enabled`], at = hub[`brief_${kind}_at`].slice(0, 5);
+    return (
+      <div className="stack" style={{ ["--gap" as string]: "var(--s-2)" }}>
+        <Switch checked={on} label={title} description={what} onChange={(v) => void set({ [`brief_${kind}_enabled`]: v })} />
+        {on && (
+          <div className="row nowrap">
+            <label className="small muted" htmlFor={`brief-${kind}`}>Time</label>
+            <input id={`brief-${kind}`} className="input" type="time" defaultValue={at} key={at} style={{ maxWidth: 140 }}
+              onBlur={(e) => { if (e.target.value && e.target.value !== at) void set({ [`brief_${kind}_at`]: e.target.value }); }} />
+          </div>
+        )}
+        {on && inQuiet(at) && <Alert tone="warn">This time is inside the hub's quiet hours ({hub.quiet_start.slice(0, 5)}–{hub.quiet_end.slice(0, 5)}), so it won't be spoken.</Alert>}
+      </div>
+    );
+  };
+  return (
+    <Card title="Daily updates">
+      <div className="stack">
+        {row("morning", "Morning update", "Today's meals, anything to do before cooking, and shared reminders like groceries.")}
+        {row("evening", "Evening update", "Tomorrow's meals and what to soak or get ready before bed.")}
+        <p className="xs muted">Each update plays once a day on the enabled Echo devices, even if the hub restarts. Weight, reports, medicines and other personal details are never read out. Choose which reminders are read out in Reminders.</p>
+      </div>
+    </Card>
   );
 }
 

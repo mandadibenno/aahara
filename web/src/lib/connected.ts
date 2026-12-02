@@ -14,6 +14,7 @@ export interface Hub {
   recording_paused: boolean; vision_paused: boolean; announcements_paused: boolean; record_mode: "continuous" | "events" | "off";
   retain_days: number; record_quality: "main" | "sub"; quiet_start: string; quiet_end: string; last_seen_at: string | null; version: string | null;
   face_recognition: boolean; scene_ai: boolean;
+  brief_morning_enabled: boolean; brief_morning_at: string; brief_evening_enabled: boolean; brief_evening_at: string;
   status: { frigate?: boolean; home_assistant?: boolean | null; mqtt?: boolean; gpu?: boolean; voice?: string | null; storage?: { total_bytes: number; free_bytes: number; recordings_bytes: number } | null };
 }
 export interface HubDevice { id: string; hub_id: string; kind: "camera" | "speaker"; external_id: string; name: string; room: string | null; status: "online" | "offline" | "incompatible" | "pending"; compatible: boolean; compatibility_note: string | null; enabled: boolean; approved_area: boolean; last_seen_at: string | null }
