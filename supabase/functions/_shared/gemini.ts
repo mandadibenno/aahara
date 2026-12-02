@@ -85,13 +85,19 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
   // Tolerate stray whitespace or quotes from pasting the key into a shell.
   const key = env("GEMINI_API_KEY").trim().replace(/^["']|["']$/g, "");
   let last: GeminiError | null = null;
+  // Time budget for finding a model that answers. Background jobs are stopped by the platform after
+  // about 150 s, so a plan attempt must fail cleanly (and be retried) well before that.
+  const stream = method === "streamGenerateContent";
+  const deadline = Date.now() + (opts.quick ? 25_000 : 70_000);
   // Two rounds: if every model was busy (500/503), wait a moment and try the list once more.
   for (let round = 0; round < (opts.quick ? 1 : 2); round++) {
   if (round === 1) {
-    if (!last || ![500, 503].includes(last.status)) break;
+    if (!last || ![500, 503].includes(last.status) || Date.now() > deadline - 10_000) break;
     await new Promise((r) => setTimeout(r, 2500));
   }
   for (const model of opts.models ?? geminiModels()) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3_000) break;
     const url = `${BASE}/${encodeURIComponent(model)}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
     let res: Response;
     try {
@@ -99,7 +105,8 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(opts.quick ? 20_000 : 180_000),
+        // A streamed chat reply keeps the connection open while it writes, so it gets longer.
+        signal: AbortSignal.timeout(stream ? 180_000 : Math.min(remaining, opts.quick ? 20_000 : 60_000)),
       });
     } catch (e) {
       last = new GeminiError(0, e instanceof Error ? e.message : String(e));
