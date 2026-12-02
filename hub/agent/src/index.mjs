@@ -72,8 +72,9 @@ async function probe(cam) {
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.result;
   let result;
   try {
-    const { stdout } = await run("ffprobe", ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000", "-select_streams", "v:0",
-      "-show_entries", "stream=codec_name,width,height,avg_frame_rate", "-of", "json", cam.sub], { timeout: 15_000 });
+    // Some Wi-Fi cameras take ~20 s to start a stream; allow 40 s and analyse only a little of it.
+    const { stdout } = await run("ffprobe", ["-v", "error", "-rtsp_transport", "tcp", "-timeout", "20000000", "-analyzeduration", "2000000", "-probesize", "1000000", "-select_streams", "v:0",
+      "-show_entries", "stream=codec_name,width,height,avg_frame_rate", "-of", "json", cam.sub], { timeout: 40_000 });
     const s = JSON.parse(stdout).streams?.[0];
     const ok = s && ["h264", "hevc"].includes(s.codec_name);
     const [num, den] = String(s?.avg_frame_rate ?? "").split("/").map(Number); // "15/1"
