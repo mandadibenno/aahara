@@ -169,7 +169,7 @@ describe("background agent queue", () => {
     const [a, b] = claimed;
     const failed = await asService(db, () => rows<{ s: string }>("select public.finish_agent_task($1, false, null, 'boom') as s", [a.id]));
     expect(failed[0].s).toBe("queued");
-    const later = await rows<{ later: boolean }>("select scheduled_for > now() + interval '4 minutes' as later from public.agent_tasks where id = $1", [a.id]);
+    const later = await rows<{ later: boolean }>("select scheduled_for > now() + interval '50 seconds' and scheduled_for < now() + interval '2 minutes' as later from public.agent_tasks where id = $1", [a.id]);
     expect(later[0].later).toBe(true);
     const ok = await asService(db, () => rows<{ s: string }>("select public.finish_agent_task($1, true, '{\"ok\": true}') as s", [b.id]));
     expect(ok[0].s).toBe("succeeded");
