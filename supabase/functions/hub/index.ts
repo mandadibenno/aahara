@@ -1,6 +1,7 @@
 // The home hub (the always-on laptop running Home Assistant, Frigate and the Ojas agent)
 // talks to the cloud only through this endpoint, with its own hub token.
-// It never uploads video or images: only device status, storage numbers and detection events.
+// No video is uploaded. Single snapshots arrive only for Gemini camera AI (presence checks on motion and
+// Look now); they are passed to Gemini and dropped. Only text and labels are stored.
 import { HttpError, json, randomToken, readJson, serve, sha256Hex } from "../_shared/http.ts";
 import { adminClient, hasConsent } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
@@ -13,6 +14,8 @@ interface Body {
   mime?: string;
   names?: string[];
   state?: string;
+  camera?: string;
+  at?: string;
   result?: Record<string, unknown>;
   error?: string;
   action?: string;
@@ -190,6 +193,28 @@ serve(async (req) => {
         await a.from("vision_requests").update({ status: "failed", error: (e instanceof Error ? e.message : "AI error").slice(0, 300), updated_at: new Date().toISOString() }).eq("id", vr.id);
         return json(req, { ok: false });
       }
+    }
+
+    case "presence_image": {
+      // Motion on a camera: Gemini says whether someone is there. Replaces on-laptop object detection.
+      // The image is dropped after the call; only "person, living room, 19:42" (and an activity) is kept.
+      const vision = await visionAllowed(a, h);
+      if (!vision.allowed || h.vision_paused || !h.scene_ai) return json(req, { people: 0, reason: "Gemini camera AI is off or paused" });
+      const { data: cam } = await a.from("hub_devices").select("id, room, enabled, approved_area").eq("hub_id", h.id).eq("kind", "camera").eq("external_id", String(body.camera ?? "")).maybeSingle();
+      if (!cam?.enabled || !cam.approved_area) return json(req, { people: 0, reason: "camera not approved" });
+      const img = String(body.image_b64 ?? "");
+      if (img.length < 1000 || img.length > 1_400_000) throw new HttpError(413, "Snapshot missing or too large.");
+      const r = await describeSnapshot(a, h.owner_id, img, body.mime === "image/png" ? "image/png" : "image/jpeg", []);
+      if (r.people > 0) {
+        const at = body.at && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at).toISOString() : new Date().toISOString();
+        const zone = (cam.room || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40) || null;
+        await a.from("home_events").upsert({
+          hub_id: h.id, camera_id: cam.id, external_id: `gemini-${cam.id}-${at.slice(0, 16)}`, label: "person",
+          activity: r.activities[0]?.slice(0, 40) ?? null, zone, score: null, started_at: at, ended_at: null, person_user_id: null,
+        }, { onConflict: "hub_id,external_id" });
+        for (const uid of await members(a, h)) await handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined });
+      }
+      return json(req, { people: r.people });
     }
 
     case "vision_result": {

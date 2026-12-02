@@ -5,7 +5,7 @@ Ojas gets real-world context from four sources. Each one works on its own and ea
 | Source | What it gives Ojas | Runs on |
 |---|---|---|
 | **Places** | Arrivals and departures at your saved places, time spent, modes | Ojas Android app (geofencing) |
-| **Home cameras** | "Someone is in the living room", recordings for 7 days | Home hub laptop (Frigate, local) |
+| **Home cameras** | "Someone is in the living room", recordings for 7 days | Laptop records only; Gemini does all camera AI |
 | **Alexa** | Spoken announcements; two-way questions | Home hub (speaking), Ojas Alexa skill (questions) |
 | **Watch** | Steps, workouts, sleep, heart rate | Ojas Android app (Health Connect) |
 
@@ -44,7 +44,7 @@ cd aahara\hub\scripts
 ```
 
 The installer:
-- **Containers:** sets up Frigate 0.18.3 (GPU video decoding), Home Assistant 2026.11.3, MQTT and the Ojas agent, all restarting automatically.
+- **Containers:** sets up Frigate 0.18.3 (recording, GPU video decoding), MQTT and the Ojas agent, all restarting automatically. Home Assistant and the old on-laptop coach are optional (`docker compose --profile extras up -d`) and off by default.
 - **Power:** stops the laptop sleeping on mains power, including with the lid closed. Battery behaviour is unchanged.
 - **Watchdog:** runs every 5 minutes (Task Scheduler). It starts Docker if it's down and restarts unhealthy services.
 - **Private access:** shares the agent privately over HTTPS with Tailscale, if installed. Install Tailscale on the laptop and both phones to watch recordings in the app.
@@ -69,14 +69,13 @@ Frigate needs a local video stream (RTSP, H.264 or H.265). Add cameras on the la
 
 **Privacy:**
 - **Consent:** camera AI runs only when every household member has agreed in the app.
+- **No AI on the laptop:** Frigate records and notices motion (a cheap pixel comparison). On motion, with **Gemini camera AI** on, one snapshot (at most every 3 minutes per camera, 120 a day) goes to Gemini, which says whether someone is there. Only the label and time are kept.
 - **No identification:** there is no face recognition. Events say "someone", never who.
 - **Privacy masks:** draw them over anything private in Frigate's UI at http://localhost:8971. Ojas keeps them when it updates the config.
 - **Instant pause:** recording and AI can be paused from the app; the hub applies it over MQTT within seconds.
-- **No video in the cloud:** recordings stay on D:. Ojas only receives labels and times ("person, living room, 07:11").
+- **No video in the cloud:** recordings stay on D:. Only single snapshots for Gemini leave the laptop, and they aren't stored.
 
-**GPU:**
-- **Video decoding:** uses the GTX 1660 Ti (`preset-nvidia`).
-- **Object detection:** starts on Frigate's CPU detector, which is fine for 1–2 cameras. For GPU detection, export a YOLO ONNX model as described in [Frigate's object detector docs](https://docs.frigate.video/configuration/object_detectors) and add the `detectors`/`model` blocks to `D:\OjasHub\frigate-config\config.yml`. Ojas keeps them.
+**GPU:** only decodes video (`preset-nvidia`). No object detection, face recognition or pose models run on the laptop.
 
 ## 3. Alexa
 
@@ -117,14 +116,14 @@ Every request is verified as signed by Amazon (certificate chain, signature, tim
 In **Connected → Automations**, each rule is **When** (arrive/leave a place, someone seen in an area, a set time, still for an hour) + optional **If** (time window, mode, partner home, steps or water below a level) + **Then** (say on Alexa, notify the phone, log water). Eight useful rules are created for you and can be edited or switched off. The history shows every run, and why a rule stayed quiet.
 
 ## 5. Coach (camera rep counting)
-- **This device:** the phone or laptop camera counts squats, push-ups, curls, jumping jacks and lunges in the browser (MediaPipe).
-- **Living room camera:** choose the camera in Coach. The hub's coach service (MediaPipe on the laptop CPU) reads the camera through Frigate's restream only during that workout, shows a live count in the app and stops after 2 minutes without a rep or 30 minutes. No frames are saved or sent anywhere; only the count is stored.
+Coach counts squats, push-ups, curls, jumping jacks and lunges with the phone's or laptop browser's camera (MediaPipe, on that device). The home camera isn't used for counting: Gemini can't count reps in real time, and counting on the hub would load the laptop.
 
-## 5b. Look now (Gemini)
-Cameras → Camera AI features → **Look now** (off by default). Ask "what's happening at home?" in the app or the Ojas chat: the hub takes one snapshot and sends it to the Ojas server, which asks Gemini for a 1–3 sentence description. Only the text is kept; the image is never stored. On Gemini's free tier Google may use the image to improve its products and reviewers may see it; the switch says so.
+## 5b. Gemini camera AI and Look now
+Cameras → Camera AI (Gemini) → **Gemini camera AI** (off by default). When on:
+- **Presence:** motion on an approved camera sends one snapshot to Gemini; if people are visible, Ojas records "someone, living room" and runs camera rules (greetings and so on).
+- **Look now:** ask "what's happening at home?" in the app or the Ojas chat for a 1–3 sentence description.
 
-## 5c. Recognising household members
-Cameras → Camera AI features → **Recognise household members**, then each person switches on **Recognise me** in their own account and adds 3–5 face photos in Frigate on the laptop (http://localhost:8971 → Face Library), named exactly their first name in Ojas. Recognition runs in Frigate on the laptop CPU (Gemini doesn't identify people). Only opted-in members are named; everyone else stays "someone". Frigate keeps no face images of recognition attempts (`save_attempts: 0`), so guests are never stored. Recognised arrivals run only that person's rules, so greetings use their name.
+Only text is kept; images are never stored. On Gemini's free tier Google may use the images to improve its products and reviewers may see them; the switch says so. When it's off, recording continues but camera rules don't run.
 
 ## 6. Summaries
 "What happened today?", "How much time did I spend at the office?", "How many times did I visit the gym this week?", "Summarise our weekly wellness activities", "What is my plan for tomorrow?" all work in Connected → Overview and on Alexa. Answers list **Confirmed** facts from records. The app may add one sentence clearly labelled **AI interpretation**; Alexa reads the facts only.

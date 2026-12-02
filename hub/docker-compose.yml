@@ -49,6 +49,8 @@ services:
       start_period: 120s
 
   homeassistant:
+    # Optional (Alexa Media Player route). Not started by default: docker compose --profile extras up -d
+    profiles: ["extras"]
     # Used for the Alexa Media Player voice route. Not needed if you only use Voice Monkey.
     image: ghcr.io/home-assistant/home-assistant:2026.11.3
     restart: unless-stopped
@@ -66,6 +68,7 @@ services:
       start_period: 180s
 
   coach:
+    profiles: ["extras"]
     # Home-camera rep counting (MediaPipe on the CPU). Idle until a workout is started in the app.
     build: ./coach
     restart: unless-stopped

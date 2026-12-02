@@ -5,7 +5,8 @@
 //   - Checks each configured camera (ffprobe) and reports compatibility. Credentials never leave this machine.
 //   - Writes Frigate's camera config for approved, consented cameras only, keeping zones/masks drawn in Frigate's UI.
 //   - Applies pauses instantly over MQTT (recording, detection).
-//   - Forwards person detections (labels and times only, never images) to Ojas.
+//   - Runs no AI itself: Frigate only records and notices motion. On motion, one snapshot goes to
+//     Ojas, which asks Gemini whether someone is there (only when "Gemini camera AI" is on).
 //   - Speaks queued announcements through Alexa (Home Assistant Alexa Media Player or Voice Monkey).
 //   - Serves recordings to signed-in household members through a private HTTPS address (Tailscale Serve).
 import fs from "node:fs";
@@ -33,6 +34,9 @@ const PUBLIC_URL = env("HUB_PUBLIC_URL", "") || null;
 const APP_ORIGIN = env("APP_ORIGIN", "https://app.pramodbenno.in");
 const PORT = Number(env("PORT", "8790"));
 const COACH = env("COACH_URL", "http://coach:8091");
+// Gemini presence checks: at most one per camera every few minutes, and a daily cap (Gemini free tier).
+const PRESENCE_GAP_S = Number(env("PRESENCE_GAP_S", "180"));
+const PRESENCE_DAILY_CAP = Number(env("PRESENCE_DAILY_CAP", "120"));
 const CAMERAS_FILE = `${DATA}/cameras.yaml`;
 const VERIFIED_FILE = `${DATA}/verified.json`;
 const STATE_FILE = `${DATA}/hub.json`;
@@ -166,17 +170,15 @@ async function writeFrigateConfig() {
     ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia"), output_args: { record: "preset-record-generic" } },
     detectors: current.detectors ?? { cpu1: { type: "cpu" } },
     objects: { track: ["person"] },
-    // Face recognition runs here on the CPU, only for household members who opted in in Ojas.
-    // save_attempts: 0 keeps no face images (guests included); unknown faces stay unidentified.
-    face_recognition: settings.faces?.enabled && settings.faces.members.length
-      ? { enabled: true, model_size: "small", save_attempts: 0, min_faces: 2, recognition_threshold: 0.9 }
-      : { enabled: false },
+    // No AI on the laptop: object detection and face recognition are off. Gemini does the looking.
+    face_recognition: { enabled: false },
     snapshots: { enabled: false },
     // Frigate 0.18 retention: Frigate deletes anything older on its own (rolling window).
     record: {
       enabled: recordOn,
       continuous: { days: rec.mode === "continuous" ? rec.retain_days : 0 },
-      motion: { days: 0 },
+      // "Activity" mode keeps the footage around motion (there are no object events any more).
+      motion: { days: rec.mode === "continuous" ? 0 : rec.retain_days },
       alerts: { retain: { days: rec.retain_days, mode: "motion" } },
       detections: { retain: { days: rec.retain_days, mode: "motion" } },
     },
@@ -201,12 +203,13 @@ async function writeFrigateConfig() {
             { path: `rtsp://127.0.0.1:8554/${c.id}_sub`, input_args: "preset-rtsp-restream", roles: ["detect"] },
           ],
       },
-      // Detection runs on a scaled-down picture (16:9) at 5 fps, whatever the camera's resolution.
-      detect: { enabled: visionOn, width: 1280, height: 720, fps: 5 },
+      // Object detection off (no CPU AI). Frigate still notices motion on a small 3 fps picture,
+      // which costs very little and only decides when to ask Gemini.
+      detect: { enabled: false, width: 640, height: 360, fps: 3 },
+      motion: { ...(prev.motion ?? {}), enabled: true },
       record: { enabled: recordOn },
       // Zones and privacy masks drawn in Frigate's UI are kept.
       ...(prev.zones ? { zones: prev.zones } : {}),
-      ...(prev.motion ? { motion: prev.motion } : {}),
       ...(prev.objects ? { objects: prev.objects } : {}),
       ...(prev.review ? { review: prev.review } : {}),
     };
@@ -231,7 +234,8 @@ function applyRuntimeSwitches() {
   const visionOn = settings.vision.allowed;
   const recordOn = !settings.recording.paused && settings.recording.mode !== "off" && visionOn;
   for (const c of settings.cameras) {
-    mqttClient.publish(`frigate/${c.external_id}/detect/set`, visionOn ? "ON" : "OFF");
+    mqttClient.publish(`frigate/${c.external_id}/detect/set`, "OFF");
+    mqttClient.publish(`frigate/${c.external_id}/motion/set`, visionOn ? "ON" : "OFF");
     mqttClient.publish(`frigate/${c.external_id}/recordings/set`, recordOn ? "ON" : "OFF");
   }
 }
@@ -315,12 +319,11 @@ async function handleVision(requests, stops) {
         const snap = await fetch(`${FRIGATE}/api/${r.camera}/latest.jpg?height=720`, { signal: AbortSignal.timeout(15_000) });
         if (!snap.ok) throw new Error(`camera snapshot unavailable (${snap.status})`);
         const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
-        const names = [...live.values()].map(subLabel).filter(Boolean);
-        await cloud("look_image", { id: r.id, image_b64, mime: "image/jpeg", names: [...new Set(names)] });
+        await cloud("look_image", { id: r.id, image_b64, mime: "image/jpeg", names: [] });
         log("look done");
       } else if (r.kind === "coach") {
-        const res = await fetch(`${COACH}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, exercise: r.params?.exercise, stream: `rtsp://frigate:8554/${r.camera}` }), signal: AbortSignal.timeout(10_000) });
-        if (!res.ok) throw new Error("coach service unavailable");
+        const res = await fetch(`${COACH}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, exercise: r.params?.exercise, stream: `rtsp://frigate:8554/${r.camera}` }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+        if (!res?.ok) throw new Error("Home-camera counting is switched off to keep the laptop light. Use This device in Coach.");
         coachRuns.set(r.id, -1);
         log("coach started:", r.params?.exercise);
       }
@@ -366,39 +369,40 @@ async function announceOnce() {
   await cloud("ack", { results });
 }
 
-// ---------- Frigate events over MQTT ----------
-const pending = [];
-const live = new Map(); // event id -> latest "after" payload
-const subLabel = (a) => {
-  const v = Array.isArray(a?.sub_label) ? a.sub_label[0] : a?.sub_label;
-  const allowed = (settings?.faces?.members ?? []).map((n) => n.toLowerCase());
-  return v && allowed.includes(String(v).toLowerCase()) ? String(v) : null;
-};
-const toEvent = (after) => ({
-  external_id: String(after.id), camera: after.camera, label: "person",
-  zone: (after.entered_zones ?? [])[0] ?? null, score: after.top_score ?? after.score ?? null, person: subLabel(after),
-  started_at: new Date(after.start_time * 1000).toISOString(), ended_at: after.end_time ? new Date(after.end_time * 1000).toISOString() : null,
-});
+// ---------- Motion -> Gemini presence check ----------
+const pending = []; // kept for compatibility with flushEvents (no local events any more)
+const lastCheck = new Map(); // camera -> { at, people }
+let daily = { day: "", count: 0 };
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function presenceCheck(camera) {
+  if (!settings?.scene_ai || !settings.vision.allowed) return;
+  if (!settings.cameras.some((c) => c.external_id === camera)) return;
+  const prev = lastCheck.get(camera);
+  // Someone was just seen: wait longer before asking again (they are probably still there).
+  const gap = (prev?.people ? 3 : 1) * PRESENCE_GAP_S * 1000;
+  if (prev && Date.now() - prev.at < gap) return;
+  if (daily.day !== today()) daily = { day: today(), count: 0 };
+  if (daily.count >= PRESENCE_DAILY_CAP) return;
+  lastCheck.set(camera, { at: Date.now(), people: prev?.people ?? 0 });
+  daily.count++;
+  try {
+    const snap = await fetch(`${FRIGATE}/api/${camera}/latest.jpg?height=480`, { signal: AbortSignal.timeout(15_000) });
+    if (!snap.ok) throw new Error(`snapshot ${snap.status}`);
+    const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
+    const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString() });
+    lastCheck.set(camera, { at: Date.now(), people: r.people ?? 0 });
+    log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people`);
+  } catch (e) { log("presence check failed:", e.message); }
+}
+
 function startMqtt() {
   mqttClient = mqtt.connect(env("MQTT_URL", "mqtt://mqtt:1883"), { reconnectPeriod: 5000, clientId: `ojas-hub-${Math.random().toString(16).slice(2, 8)}` });
-  mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe("frigate/events"); applyRuntimeSwitches(); });
+  mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe("frigate/+/motion"); applyRuntimeSwitches(); });
   mqttClient.on("error", (e) => log("MQTT error", e.message));
-  mqttClient.on("message", (_topic, payload) => {
-    try {
-      const m = JSON.parse(payload.toString());
-      const after = m.after ?? {};
-      if (after.label !== "person" || after.false_positive) return;
-      if (m.type === "new") {
-        live.set(after.id, after);
-        // Give face recognition a few seconds before telling Ojas, so a greeting can use the name.
-        setTimeout(() => { const latest = live.get(after.id); if (latest) pending.push(toEvent(latest)); }, 4000);
-      } else if (m.type === "update") {
-        if (live.has(after.id)) live.set(after.id, after);
-      } else if (m.type === "end") {
-        live.delete(after.id);
-        pending.push(toEvent(after));
-      }
-    } catch { /* ignore malformed */ }
+  mqttClient.on("message", (topic, payload) => {
+    const m = topic.match(/^frigate\/([^/]+)\/motion$/);
+    if (m && payload.toString() === "ON") void presenceCheck(m[1]);
   });
 }
 async function flushEvents() {
