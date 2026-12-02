@@ -181,6 +181,12 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
       priority: rule.priority,
     });
     if (!g.ok) { await record("skipped", g.reason); continue; }
+    if (speaks && hub?.alexa_provider === "voicemonkey" && rule.priority !== "high") {
+      // Voice Monkey's free plan allows 200 announcements a month: keep to 6 a day so it lasts.
+      const dayStart = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+      const { count: today } = await a.from("announcements").select("id", { count: "exact", head: true }).eq("hub_id", hub.id).in("status", ["sent", "sending", "queued"]).gte("created_at", dayStart);
+      if ((today ?? 0) >= 6) { await record("skipped", "daily Alexa limit reached (Voice Monkey free plan)"); continue; }
+    }
 
     const done: string[] = [];
     try {

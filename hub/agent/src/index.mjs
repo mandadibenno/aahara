@@ -99,8 +99,22 @@ async function haSpeakers() {
       .map((s) => ({ kind: "speaker", external_id: s.entity_id, name: s.attributes?.friendly_name ?? s.entity_id, status: s.state === "unavailable" ? "offline" : "online", compatible: s.state !== "unavailable", compatibility_note: "Alexa Media Player" }));
   } catch { return []; }
 }
-function vmSpeakers() {
-  return VM_TOKEN ? VM_DEVICES.map((d) => ({ kind: "speaker", external_id: d, name: d.replace(/[-_]/g, " "), status: "online", compatible: true, compatibility_note: "Voice Monkey device" })) : [];
+/** Voice Monkey Speakers, discovered from the API token (falls back to VOICEMONKEY_DEVICES). */
+async function vmSpeakers() {
+  if (!VM_TOKEN) return [];
+  try {
+    const res = await fetch("https://api-v3.voicemonkey.io/devices", { headers: { Authorization: `Bearer ${VM_TOKEN}` }, signal: AbortSignal.timeout(10_000) });
+    if (res.ok) {
+      const body = await res.json();
+      const list = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : Array.isArray(body?.devices) ? body.devices : [];
+      const found = list.map((d) => ({ id: d.id ?? d.device_id ?? d.deviceId, name: d.name ?? d.friendly_name ?? d.id, type: String(d.type ?? d.device_type ?? "") }))
+        .filter((d) => d.id && (!d.type || /speaker/i.test(d.type)));
+      if (found.length) return found.map((d) => ({ kind: "speaker", external_id: String(d.id), name: String(d.name).slice(0, 60), status: "online", compatible: true, compatibility_note: "Voice Monkey Speaker" }));
+    } else if (res.status === 401) {
+      return [{ kind: "speaker", external_id: "voicemonkey-token", name: "Voice Monkey", status: "offline", compatible: false, compatibility_note: "Voice Monkey rejected the API token" }];
+    }
+  } catch { /* fall back below */ }
+  return VM_DEVICES.map((d) => ({ kind: "speaker", external_id: d, name: d.replace(/[-_]/g, " "), status: "online", compatible: true, compatibility_note: "Voice Monkey Speaker" }));
 }
 
 async function speak(provider, speakers, text, lang) {
@@ -122,7 +136,10 @@ async function speak(provider, speakers, text, lang) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: VM_TOKEN, device: devices.length === 1 ? devices[0] : devices, speech: text, ...(lang === "hi" ? { language: "hi-IN" } : {}) }), signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) throw new Error(`Voice Monkey ${res.status}`);
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))).error ?? res.status;
+      throw new Error(err === "MONTHLY_QUOTA_EXCEEDED" ? "Voice Monkey monthly quota used up" : err === "THROTTLED" ? "Voice Monkey busy, will retry" : `Voice Monkey ${err}`);
+    }
     return;
   }
   throw new Error("No Alexa voice chosen in Ojas");
@@ -231,7 +248,7 @@ async function syncOnce() {
     const p = await probe(c);
     devices.push({ kind: "camera", external_id: c.id, name: c.name, status: p.status, compatible: p.compatible, compatibility_note: p.note, capabilities: { room: c.room } });
   }
-  devices.push(...(await haSpeakers()), ...vmSpeakers());
+  devices.push(...(await haSpeakers()), ...(await vmSpeakers()));
   if (Date.now() - storageCache.at > 10 * 60_000) storageCache = { at: Date.now(), value: await storage() };
   const status = {
     agent: VERSION,

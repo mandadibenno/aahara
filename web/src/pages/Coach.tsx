@@ -96,7 +96,7 @@ export function Coach() {
           if (r.rep) {
             navigator.vibrate?.(10);
             const c2 = cheer(r.state.reps);
-            if (c2) { say(c2); if (alexa) void contextCall("test_announcement", { text: c2 }).catch(() => {}); }
+            if (c2) say(c2);
           }
           setState(r.state);
         }
@@ -148,7 +148,7 @@ export function Coach() {
         ? <Button block variant="secondary" onClick={() => stop()}><Square size={16} aria-hidden /> Finish</Button>
         : <Button block loading={loading} onClick={start}><Camera size={18} aria-hidden /> Start {ex.name.toLowerCase()}</Button>}
       {hub.data?.alexa_provider && hub.data.alexa_provider !== "none" && !running && (
-        <Switch checked={alexa} onChange={setAlexa} label="Cheer me on through Alexa" description="Milestones and your final count" />
+        <Switch checked={alexa} onChange={setAlexa} label="Cheer me on through Alexa" description="Your final count when you finish" />
       )}
       <p className="xs muted">Video is processed in this browser and never recorded or uploaded. Form tips are general guidance; stop if anything hurts.</p>
 
