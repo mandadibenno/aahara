@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ojas mark: an almost-closed ring with a golden drop. Same geometry as web/public/logo.svg (512 grid), scaled into the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FAF9F6" android:pathData="M30,56c0,16.5 12.1,28 24,28s24,-11.5 24,-28H30z" />
-    <path android:fillColor="#5EEAD4" android:pathData="M54,24c-8.5,7.2 -12.3,15.3 -11,24.6 6.4,-1.7 11.9,-6.8 14.9,-14 1.3,-3.4 0.4,-7.2 -3.9,-10.6z" />
-    <path android:fillColor="#99F6E4" android:pathData="M63.3,36.2c6.4,2.1 10.2,6.8 11,13.2 -5.5,0.9 -10.6,-1.3 -14,-5.9 0.9,-3 1.7,-5.5 3,-7.3z" />
+    <group android:scaleX="0.2" android:scaleY="0.2" android:translateX="2.8" android:translateY="1.6">
+        <path
+            android:pathData="M374.2,247.2 A120,120 0 1,1 276.8,149.8"
+            android:strokeColor="#FBF4E6"
+            android:strokeWidth="46"
+            android:strokeLineCap="round" />
+        <group android:translateX="346" android:translateY="178" android:rotation="45" android:scaleX="1.2" android:scaleY="1.2">
+            <path
+                android:fillColor="#F2B65A"
+                android:pathData="M0,-54C15,-35 31,-18 31,0A31,31 0 1,1 -31,0C-31,-18 -15,-35 0,-54Z" />
+        </group>
+    </group>
 </vector>

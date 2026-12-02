@@ -11,6 +11,7 @@ import { supabase } from "../lib/supabase.ts";
 import { fmt, minutesText, relativeTime, shortDate } from "../lib/format.ts";
 import { Alert, Button, Card, Chip, Field, ProvenanceChip, Stat, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const tooltip = { contentStyle: { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10 } };
 
@@ -60,7 +61,7 @@ export function ActivityPage() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Activity & sleep</h1></div>
+      <PageHeader eyebrow="Body" title="Activity & sleep" sub="From your watch through Health Connect" />
 
       <Card title="Watch sync" action={<Link to="/settings#devices" className="small">Devices</Link>}>
         {sync.data?.last_sync_at ? (
@@ -68,11 +69,11 @@ export function ActivityPage() {
             <div className="row"><Smartphone size={16} aria-hidden /><span>Last synced <strong>{relativeTime(sync.data.last_sync_at)}</strong> from Health Connect</span></div>
             <span className="muted">{sync.data.records_last_sync} values in the last sync{sync.data.duplicates_skipped ? `, ${sync.data.duplicates_skipped} duplicates from other apps skipped` : ""}.{sources.length ? ` Sources: ${sources.map(appName).join(", ")}.` : ""}</span>
             {sync.data.last_error && <span className="muted">{sync.data.last_error}</span>}
-            {sync.data.denied.length > 0 && <Alert tone="warn">Permission not granted for: {sync.data.denied.join(", ")}. You can allow these in the Aahara Sync app.</Alert>}
+            {sync.data.denied.length > 0 && <Alert tone="warn">Permission not granted for: {sync.data.denied.join(", ")}. You can allow these in the Ojas Sync app.</Alert>}
           </div>
         ) : (
           <div className="stack small">
-            <p className="muted">No watch data yet. Install the Aahara Sync companion on your Android phone, connect Health Connect, and pair it from Settings → Devices.</p>
+            <p className="muted">No watch data yet. Install the Ojas Sync companion on your Android phone, connect Health Connect, and pair it from Settings → Devices.</p>
             <Link to="/settings#devices" className="btn secondary sm">Pair a phone</Link>
           </div>
         )}

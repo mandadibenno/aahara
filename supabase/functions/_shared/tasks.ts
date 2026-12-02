@@ -45,7 +45,7 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
       for (const m of res.members) {
         await notify(a, m, "plan", {
           title: t.payload.origin === "user" ? "Your meal plan is ready" : "Tomorrow's meal plan is ready",
-          body: "Open Aahara to see your meals and portions.",
+          body: "Open Ojas to see your meals and portions.",
           url: `/plan/${t.target_date}`,
           tag: `plan-${t.target_date}`,
         });

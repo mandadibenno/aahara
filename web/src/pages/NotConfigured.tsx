@@ -1,7 +1,7 @@
 export function NotConfigured() {
   return (
     <div className="main stack stack-lg" style={{ paddingTop: 48 }}>
-      <h1>Aahara isn't connected to a backend yet</h1>
+      <h1>Ojas isn't connected to a backend yet</h1>
       <p className="muted">
         This build has no Supabase project configured, so there is nothing to show. The app never displays sample data in place of your own.
       </p>

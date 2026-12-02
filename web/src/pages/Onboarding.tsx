@@ -10,6 +10,7 @@ import { enablePush, pushSupported } from "../lib/push.ts";
 import { fmt } from "../lib/format.ts";
 import type { ConsentKind, Profile, TargetsResult } from "../lib/types.ts";
 import { Alert, Button, Card, Field, Segmented, Switch, useToast } from "../components/ui.tsx";
+import { Logo, Orb } from "../components/brand.tsx";
 
 const STEPS = ["Privacy", "About you", "Body & goal", "Routine", "Food", "Health", "Reminders", "Your targets"];
 
@@ -61,7 +62,7 @@ export function Onboarding() {
 
   function validate(): string | null {
     switch (step) {
-      case 0: return consent.terms && consent.health_data ? null : "Aahara needs these two consents to store your health information.";
+      case 0: return consent.terms && consent.health_data ? null : "Ojas needs these two consents to store your health information.";
       case 1:
         if (!f.display_name.trim()) return "Add your name.";
         if (!f.sex) return "Choose the option used for calorie formulas.";
@@ -149,17 +150,26 @@ export function Onboarding() {
 
   return (
     <div className="stack stack-lg" style={{ maxWidth: 560, margin: "0 auto" }}>
-      <div className="stack" style={{ ["--gap" as string]: "6px" }}>
-        <span className="xs muted">Step {step + 1} of {STEPS.length}</span>
-        <div className="meter"><span style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
-        <h1>{STEPS[step]}</h1>
+      <div className="row between" style={{ paddingTop: 8 }}><Logo size={28} /><span className="xs muted tnum">{step + 1} / {STEPS.length}</span></div>
+      <div className="stack" style={{ ["--gap" as string]: "10px" }}>
+        <div className="row nowrap" style={{ ["--gap" as string]: "4px" }} aria-hidden>
+          {STEPS.map((_, i) => <span key={i} style={{ flex: 1, height: 4, borderRadius: 4, background: i <= step ? "var(--primary)" : "var(--ring-track)", transition: "background 400ms" }} />)}
+        </div>
+        {step === 0 && (
+          <div className="agent-card" style={{ marginTop: 10 }}>
+            <Orb size={44} />
+            <p className="says">Hi, I'm Ojas. I'll learn a little about you so your plans, targets and reminders fit your real life. It takes about three minutes.</p>
+          </div>
+        )}
+        <span className="eyebrow" style={{ marginTop: 6 }}>Step {step + 1}</span>
+        <h1 key={step} className="page">{STEPS[step]}</h1>
       </div>
 
       {step === 0 && (
         <div className="stack">
-          <p className="muted">Aahara stores sensitive health information. You choose what it may do, and can change any of this later in Settings → Privacy.</p>
+          <p className="muted">Ojas stores sensitive health information. You choose what it may do, and can change any of this later in Settings → Privacy.</p>
           {([
-            ["terms", "I agree to the terms and privacy notice", "Required. Your data is used only to run Aahara for you."],
+            ["terms", "I agree to the terms and privacy notice", "Required. Your data is used only to run Ojas for you."],
             ["health_data", "Store my health information", "Required. Weight, food, reports and wearable data are kept in a private, encrypted database that only you can read."],
             ["ai_processing", "Let AI analyse my data", "Meal plans, food photos, reports and the assistant use Google's Gemini API (free tier). Data is sent over an encrypted connection for each request. On the free tier Google may use what is sent, including report contents, to improve its products, and human reviewers may read it. Without this, AI features stay off."],
           ] as [ConsentKind, string, string][]).map(([k, label, help]) => (
@@ -168,7 +178,7 @@ export function Onboarding() {
               <span><span className="bold">{label}</span><span className="small muted" style={{ display: "block" }}>{help}</span></span>
             </label>
           ))}
-          <Alert tone="info" title="Not a doctor">Aahara gives general nutrition and wellness guidance. It never diagnoses or changes prescribed treatment.</Alert>
+          <Alert tone="info" title="Not a doctor">Ojas gives general nutrition and wellness guidance. It never diagnoses or changes prescribed treatment.</Alert>
         </div>
       )}
 
@@ -281,7 +291,7 @@ export function Onboarding() {
               </div>
             ))}
             <Button type="button" variant="secondary" onClick={() => setMeds((x) => [...x, { name: "", dose: "", times: "" }])}>Add a medicine</Button>
-            <p className="xs muted">Aahara only reminds you on the schedule you enter. It never suggests changing medicines.</p>
+            <p className="xs muted">Ojas only reminds you on the schedule you enter. It never suggests changing medicines.</p>
           </div>
         </div>
       )}
@@ -296,7 +306,7 @@ export function Onboarding() {
             <span className="bold">Notifications</span>
             <p className="small muted">Context-aware reminders: water only when you're behind, walks only when steps are low, meals with your planned dish. Medicine reminders always arrive on time.</p>
             <Button type="button" variant="secondary" onClick={turnOnPush} disabled={!pushSupported()}>{pushSupported() ? "Turn on notifications" : "Not available in this browser"}</Button>
-            <p className="xs muted">On iPhone, add Aahara to your home screen first (Share → Add to Home Screen).</p>
+            <p className="xs muted">On iPhone, add Ojas to your home screen first (Share → Add to Home Screen).</p>
           </Card>
           <Alert tone="info" title="Partner">After setup, open Partner to invite your partner. You'll both choose exactly what to share.</Alert>
         </div>
@@ -304,9 +314,9 @@ export function Onboarding() {
 
       {step === 7 && targets && (
         <div className="stack">
-          <Card className="brief stack">
-            <span className="small muted">Your daily target</span>
-            <span style={{ fontSize: "2.2rem", fontWeight: 750 }} className="tnum">{fmt(targets.targets.kcal)} kcal</span>
+          <Card className="hero stack">
+            <span className="eyebrow" style={{ color: "var(--accent)" }}>Your daily target</span>
+            <span className="display num" style={{ fontSize: "3rem", lineHeight: 1 }}>{fmt(targets.targets.kcal)}<span style={{ fontSize: "1.1rem" }}> kcal</span></span>
             <div className="grid-3 small">
               <div><span className="bold tnum">{targets.targets.protein_g} g</span><br /><span className="muted">protein</span></div>
               <div><span className="bold tnum">{targets.targets.fibre_g}+ g</span><br /><span className="muted">fibre</span></div>
@@ -328,7 +338,7 @@ export function Onboarding() {
 
       {error && <Alert tone="bad">{error}</Alert>}
       {step < STEPS.length - 1 && (
-        <div className="row nowrap" style={{ position: "sticky", bottom: 12 }}>
+        <div className="row nowrap" style={{ position: "sticky", bottom: "calc(12px + env(safe-area-inset-bottom))", padding: 8, margin: "0 -8px", borderRadius: 22, background: "color-mix(in srgb, var(--bg) 85%, transparent)", backdropFilter: "blur(10px)" }}>
           {step > 0 && <Button variant="secondary" onClick={() => setStep((s) => s - 1)} disabled={busy}>Back</Button>}
           <Button className="grow" onClick={next} loading={busy}>{step === STEPS.length - 2 ? "Save and calculate" : "Continue"}</Button>
         </div>

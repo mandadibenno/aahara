@@ -7,6 +7,7 @@ import { supabase } from "../lib/supabase.ts";
 import { callFunction, sha256File, uploadPrivate } from "../lib/api.ts";
 import { shortDate, fmt } from "../lib/format.ts";
 import { Alert, Button, Card, Chip, Empty, Loading, ProvenanceChip, useToast } from "../components/ui.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   uploaded: { label: "Uploaded", tone: "" }, processing: { label: "Analysing…", tone: "warn" }, analyzed: { label: "Explained", tone: "good" }, failed: { label: "Failed", tone: "bad" },
@@ -64,7 +65,7 @@ export function Reports() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Medical reports</h1></div>
+      <PageHeader eyebrow="Health records" title="Medical reports" sub="Private to you. Explained in plain language." />
 
       <Card className="stack">
         <p className="small muted">Upload lab reports, prescriptions or discharge summaries. Files are stored privately; only you can open them. Your partner sees insights only if you share "Reports".</p>
@@ -75,7 +76,7 @@ export function Reports() {
       </Card>
 
       {docs.isLoading ? <Loading /> : !docs.data?.length ? (
-        <Card><Empty icon={<FileText size={32} aria-hidden />} title="No reports yet">Your explained reports and lab trends will appear here.</Empty></Card>
+        <Card><Empty illo="report" title="No reports yet">Your explained reports and lab trends will appear here.</Empty></Card>
       ) : (
         <Card title="Your reports" className="list">
           {docs.data.map((d) => (

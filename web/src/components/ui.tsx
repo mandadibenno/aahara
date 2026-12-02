@@ -4,6 +4,8 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { PROVENANCE } from "../lib/format.ts";
 import type { Provenance } from "../lib/types.ts";
+import { Illustration } from "./brand.tsx";
+import type { IlloName } from "./brand.tsx";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -94,11 +96,11 @@ export function Alert({ tone = "info", children, title }: { tone?: "info" | "goo
   );
 }
 
-export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+export function Empty({ icon, illo, title, children, action }: { icon?: ReactNode; illo?: IlloName; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
-      {icon}
-      <strong style={{ color: "var(--text)" }}>{title}</strong>
+      {illo ? <Illustration name={illo} /> : icon}
+      <strong>{title}</strong>
       {children && <div className="small">{children}</div>}
       {action}
     </div>
@@ -111,10 +113,12 @@ export function Skeleton({ height = 18, width = "100%" }: { height?: number; wid
 
 export function Loading({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="stack" aria-busy="true" aria-label={label}>
-      <Skeleton height={110} />
-      <Skeleton height={64} />
-      <Skeleton height={64} />
+    <div className="stack stack-lg" aria-busy="true" aria-label={label}>
+      <Skeleton height={14} width="30%" />
+      <Skeleton height={34} width="65%" />
+      <Skeleton height={180} />
+      <div className="grid-2"><Skeleton height={96} /><Skeleton height={96} /></div>
+      <Skeleton height={72} />
     </div>
   );
 }
@@ -141,12 +145,12 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   );
 }
 
-export function Ring({ value, max, size = 132, stroke = 12, children, label }: { value: number; max: number; size?: number; stroke?: number; children?: ReactNode; label: string }) {
+export function Ring({ value, max, size = 132, stroke = 12, children, label, color }: { value: number; max: number; size?: number; stroke?: number; children?: ReactNode; label: string; color?: string }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const pct = max > 0 ? Math.min(1, value / max) : 0;
   return (
-    <div className="ring-wrap" style={{ width: size, height: size }} role="img" aria-label={label}>
+    <div className="ring-wrap" style={{ width: size, height: size, ...(color ? { ["--c" as string]: color } : {}) }} role="img" aria-label={label}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }}>
         <circle className="ring-track" cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} />
         <circle className={`ring-value ${value > max * 1.05 ? "over" : ""}`} cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke}
@@ -157,10 +161,10 @@ export function Ring({ value, max, size = 132, stroke = 12, children, label }: {
   );
 }
 
-export function Meter({ value, max, label, unit = "g" }: { value: number; max: number; label: string; unit?: string }) {
+export function Meter({ value, max, label, unit = "g", color }: { value: number; max: number; label: string; unit?: string; color?: string }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
-    <div className="stack" style={{ ["--gap" as string]: "4px" }}>
+    <div className="stack" style={{ ["--gap" as string]: "6px", ...(color ? { ["--c" as string]: color } : {}) }}>
       <div className="row between small">
         <span className="bold">{label}</span>
         <span className="tnum muted">{Math.round(value)} / {Math.round(max)} {unit}</span>
@@ -172,9 +176,10 @@ export function Meter({ value, max, label, unit = "g" }: { value: number; max: n
   );
 }
 
-export function Stat({ label, value, sub, chip }: { label: string; value: ReactNode; sub?: ReactNode; chip?: ReactNode }) {
+export function Stat({ label, value, sub, chip, icon, color }: { label: string; value: ReactNode; sub?: ReactNode; chip?: ReactNode; icon?: ReactNode; color?: string }) {
   return (
-    <div className="stat">
+    <div className="stat" style={color ? { ["--c" as string]: color } : undefined}>
+      {icon && <span className="tile-icon" style={{ width: 30, height: 30, borderRadius: 10, marginBottom: 6 }}>{icon}</span>}
       <span className="label">{label}</span>
       <span className="value">{value}</span>
       {sub && <span className="xs muted">{sub}</span>}

@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase.ts";
 import { enablePush, pushSupported } from "../lib/push.ts";
 import type { Reminder } from "../lib/types.ts";
 import { Alert, Button, Card, Field, Sheet, Switch, useToast } from "../components/ui.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const KIND_LABEL: Record<string, string> = {
   meal: "Meals", water: "Water", walk: "Walks", medication: "Medicines", sleep: "Sleep", weigh_in: "Weigh-ins",
@@ -81,7 +82,7 @@ export function Reminders() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Reminders</h1><Button size="sm" onClick={() => open(null)}><Plus size={16} aria-hidden /> Add</Button></div>
+      <PageHeader eyebrow="Rhythm" title="Reminders" sub="Quiet hours are always respected." actions={<Button size="sm" onClick={() => open(null)}><Plus size={16} aria-hidden /> Add</Button>} />
 
       {perm !== "granted" && (
         <Alert tone="warn" title="Notifications are off on this device">

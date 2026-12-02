@@ -42,6 +42,7 @@ export interface Settings {
   quiet_start: string | null;
   quiet_end: string | null;
   ai_monthly_budget_usd: number;
+  gamification: boolean;
 }
 
 export interface Goal {

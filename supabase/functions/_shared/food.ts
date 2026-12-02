@@ -24,7 +24,7 @@ const EstimateSchema = z.object({
   clarifying_question: z.string().nullable(),
 });
 
-const FOOD_SYSTEM = `You recognise food and estimate portions for Aahara, a nutrition app for Indian households (mostly Telangana / South Indian home food).
+const FOOD_SYSTEM = `You recognise food and estimate portions for Ojas, a nutrition app for Indian households (mostly Telangana / South Indian home food).
 
 - Identify each distinct food in the photo or description. Thalis and mixed plates: list each component separately.
 - Estimate amounts with Indian household measures in mind: 1 katori ≈ 150 ml (dal, sambar, curry ≈ 150 g); 1 cup cooked rice ≈ 150 g; phulka ≈ 35 g; idli ≈ 45 g; medium dosa ≈ 60 g batter weight; 1 tsp oil ≈ 5 g; a steel tumbler ≈ 200 ml. Use visible plate size and utensils as scale.

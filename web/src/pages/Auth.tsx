@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Route, Routes, useNavigate } from "react-router";
-import { Leaf } from "lucide-react";
+import { HeartHandshake, ShieldCheck, Sparkles } from "lucide-react";
+import { Logo } from "../components/brand.tsx";
 import { supabase } from "../lib/supabase.ts";
 import { appUrl } from "../env.ts";
 import { Alert, Button, Field } from "../components/ui.tsx";
@@ -15,16 +16,28 @@ export function passwordProblem(pw: string): string | null {
 
 function Frame({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div className="main" style={{ maxWidth: 440, paddingTop: 40 }}>
-      <div className="stack stack-lg">
-        <div className="row" style={{ color: "var(--primary)" }}>
-          <Leaf aria-hidden /> <span className="bold" style={{ fontSize: "1.25rem" }}>Aahara</span>
+    <div className="auth">
+      <aside className="auth-brand hero">
+        <Logo size={34} />
+        <div className="stack" style={{ ["--gap" as string]: "14px" }}>
+          <p className="display auth-tagline">Vitality,<br />in rhythm.</p>
+          <p className="muted" style={{ maxWidth: "34ch" }}>An AI health companion for two: Indian meal plans, effortless food logging, reports in plain language and gentle daily rituals.</p>
         </div>
-        <div className="stack" style={{ ["--gap" as string]: "6px" }}>
-          <h1>{title}</h1>
-          {sub && <p className="muted">{sub}</p>}
+        <ul className="auth-points small">
+          <li><Sparkles size={16} aria-hidden /> Plans that adapt to your real progress</li>
+          <li><HeartHandshake size={16} aria-hidden /> Built for couples, private by default</li>
+          <li><ShieldCheck size={16} aria-hidden /> Your health data stays yours</li>
+        </ul>
+      </aside>
+      <div className="auth-form">
+        <div className="stack stack-lg" style={{ width: "100%", maxWidth: 400 }}>
+          <div className="auth-mobile-logo"><Logo size={30} /></div>
+          <div className="stack" style={{ ["--gap" as string]: "6px" }}>
+            <h1>{title}</h1>
+            {sub && <p className="muted">{sub}</p>}
+          </div>
+          {children}
         </div>
-        {children}
       </div>
     </div>
   );

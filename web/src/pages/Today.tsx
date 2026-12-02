@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check, Droplets, Footprints, HeartPulse, Moon, Sparkles, Watch } from "lucide-react";
-import { addDays } from "@core/time.ts";
+import { Bell, CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartHandshake, HeartPulse, Moon, Scale, Sprout, Watch } from "lucide-react";
+import { addDays, localDate } from "@core/time.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanMeal } from "@core/planner.ts";
+import { trendSeries } from "@core/weight.ts";
 import {
-  useDailySummary, useFoodLogs, useNotifications, usePlan, useProfile, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily,
+  useDailySummary, useFoodLogs, useGoal, useNotifications, usePlan, useProfile, useReminders, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily, useWeights,
 } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { fmt, longDate, minutesText, relativeTime, SLOT_LABEL, todayLocal } from "../lib/format.ts";
 import { describeIngredients, foodsFor, logPlannedMeal, mealNutrients, portionFor } from "../lib/planLog.ts";
-import { Alert, Button, Card, Chip, Meter, ProvenanceChip, Ring, Skeleton, Stat, useToast } from "../components/ui.tsx";
+import { dayPart, garden, habitsForDate, streak } from "../lib/wellness.ts";
+import type { DayPart } from "../lib/wellness.ts";
+import { markRitual, useCheckins, useCheers, useCoupleChallenges, useGamification, usePartner } from "../lib/wellnessData.ts";
+import { Alert, Button, Card, Chip, Meter, Ring, Skeleton, useToast } from "../components/ui.tsx";
+import { CountUp, Orb } from "../components/brand.tsx";
 
 export function useToday(): string {
   const { data: profile } = useProfile();
@@ -23,11 +29,22 @@ function nowHHMM() {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+const GREETING: Record<DayPart, string> = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Winding down" };
+
+// What matters most changes through the day; the home screen follows.
+const ORDER: Record<DayPart, string[]> = {
+  morning: ["energy", "next", "rituals", "body", "water", "partner", "reminders", "weight", "reports", "tomorrow"],
+  midday: ["energy", "next", "water", "rituals", "partner", "body", "reminders", "weight", "reports", "tomorrow"],
+  evening: ["energy", "tomorrow", "next", "rituals", "water", "partner", "body", "weight", "reminders", "reports"],
+  night: ["tomorrow", "energy", "rituals", "body", "partner", "water", "weight", "reminders", "reports", "next"],
+};
+
 export function Today() {
   const uid = useUserId();
   const qc = useQueryClient();
   const toast = useToast();
   const today = useToday();
+  const game = useGamification();
   const { data: profile } = useProfile();
   const targets = useTargets(today);
   const logs = useFoodLogs(today);
@@ -38,6 +55,13 @@ export function Today() {
   const wear = useWearableDaily(addDays(today, -7), today);
   const sleep = useSleep(today, today);
   const sync = useSyncStatus();
+  const weights = useWeights(60);
+  const { data: goal } = useGoal();
+  const reminders = useReminders();
+  const checkins = useCheckins(addDays(today, -27));
+  const cheers = useCheers();
+  const { partner, household } = usePartner();
+  const couple = useCoupleChallenges(household);
   const flaggedQ = useQuery({
     queryKey: ["analysis", "flagged", uid],
     enabled: !!uid,
@@ -65,15 +89,34 @@ export function Today() {
   const nextMeal: PlanMeal | undefined = content?.meals.find((m) => !loggedSlots.has(m.slot) && portionFor(m, uid).length > 0 && m.time >= addMinutes(nowHHMM(), -90));
   const waterTotal = (water.data ?? []).reduce((s, w) => s + w.amount_ml, 0);
   const t = targets.data?.targets;
+  const waterGoal = t?.water_ml ?? 2500;
   const metric = (k: string, date = today) => wear.data?.find((w) => w.metric === k && w.date === date)?.value ?? null;
   const restingHr = [...(wear.data ?? [])].reverse().find((w) => w.metric === "resting_hr")?.value ?? null;
   const sleepMin = (sleep.data ?? []).reduce((s, x) => s + x.asleep_minutes, 0) || null;
+  const steps = metric("steps");
   const unread = (notes.data ?? []).filter((n) => !n.read_at && n.status !== "skipped").length;
   const flagged = (flaggedQ.data ?? []) as unknown as { document_id: string; max_severity: string; medical_documents: { file_name: string; lab_name: string | null; report_date: string | null } | null }[];
+  const part = dayPart(new Date().getHours());
+  const first = profile?.display_name?.split(" ")[0];
+  const todayChecks = new Set((checkins.data ?? []).filter((c) => c.checkin_date === today).map((c) => c.habit));
+  const activeDates = new Set((checkins.data ?? []).map((c) => c.checkin_date));
+
+  // Automatic rituals: reaching the water goal and logging meals count without extra taps.
+  useEffect(() => {
+    if (!uid || !checkins.data) return;
+    const due: string[] = [];
+    if (waterTotal >= waterGoal && !todayChecks.has("hydration")) due.push("hydration");
+    if ((logs.data?.length ?? 0) >= 3 && !todayChecks.has("logged_meals")) due.push("logged_meals");
+    if (!due.length) return;
+    void Promise.all(due.map((h) => markRitual(uid, h, today))).then(() => qc.invalidateQueries({ queryKey: ["checkins"] }));
+    // todayChecks is derived from checkins.data
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, checkins.data, waterTotal, waterGoal, logs.data, today, qc]);
 
   async function addWater(ml: number) {
     const { data, error } = await supabase.from("water_logs").insert({ user_id: uid, amount_ml: ml, log_date: today }).select("id").single();
     if (error) return toast("Couldn't save water.");
+    navigator.vibrate?.(8);
     void qc.invalidateQueries({ queryKey: ["water"] });
     toast(`+${ml} ml water`, { label: "Undo", run: async () => { await supabase.from("water_logs").delete().eq("id", data.id); void qc.invalidateQueries({ queryKey: ["water"] }); } });
   }
@@ -92,130 +135,268 @@ export function Today() {
     }
   }
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  // ---- The companion's briefing, from the agent's own notes and today's real numbers ----
+  const brief = (() => {
+    const lines: string[] = [];
+    if (part === "morning") {
+      if (summary.data?.content.note.headline) lines.push(summary.data.content.note.headline);
+      if (plan.data?.rationale) lines.push(plan.data.rationale);
+      else lines.push("Your plan for today isn't ready yet. I can make one now.");
+    } else if (part === "midday") {
+      lines.push(nextMeal ? `Next up: ${nextMeal.title} at ${nextMeal.time}.` : "Today's planned meals are logged. Nicely done.");
+      if (t) lines.push(`${fmt(Math.max(0, t.protein_g - eaten.protein_g))} g protein still to go today.`);
+    } else {
+      if (t) lines.push(eaten.kcal > 0 ? `You've had ${fmt(eaten.kcal)} of ${fmt(t.kcal)} kcal and ${fmt(eaten.protein_g)} g protein today.` : "Nothing logged yet today. A quick log helps me plan tomorrow better.");
+      lines.push(tomorrow.data ? "Tomorrow's meals are planned, so you can prep tonight." : "I'll prepare tomorrow's plan this evening.");
+    }
+    return lines.slice(0, 2);
+  })();
+  const focus = summary.data?.content.note.tomorrow_focus ?? [];
+  const askChips = part === "morning"
+    ? ["What should I eat before my walk?", "Swap today's lunch for something lighter"]
+    : part === "midday"
+      ? ["Healthy evening snack ideas", "How am I doing on protein?"]
+      : ["What should I prep for tomorrow?", "How was my week?"];
+
+  const sections: Record<string, ReactNode> = {
+    energy: (
+      <Card key="energy">
+        {targets.isLoading ? <Skeleton height={170} /> : targets.error ? (
+          <Alert tone="warn" title="Targets unavailable">{(targets.error as Error).message}</Alert>
+        ) : t ? (
+          <div className="stack">
+            <div className="row nowrap" style={{ gap: 22 }}>
+              <Ring value={eaten.kcal} max={t.kcal} size={148} stroke={14} color="var(--c-energy)" label={`${Math.round(eaten.kcal)} of ${t.kcal} kilocalories eaten`}>
+                <div className="ring-big"><CountUp value={Math.abs(t.kcal - eaten.kcal)} /></div>
+                <div className="xs muted">{eaten.kcal > t.kcal ? "kcal over" : "kcal left"}</div>
+              </Ring>
+              <div className="stack grow" style={{ ["--gap" as string]: "10px" }}>
+                <Meter label="Protein" value={eaten.protein_g} max={t.protein_g} color="var(--c-protein)" />
+                <Meter label="Carbs" value={eaten.carbs_g} max={t.carbs_g} color="var(--c-carbs)" />
+                <Meter label="Fat" value={eaten.fat_g} max={t.fat_g} color="var(--c-fat)" />
+                <Meter label="Fibre" value={eaten.fibre_g} max={t.fibre_g} color="var(--c-fibre)" />
+              </div>
+            </div>
+            <p className="xs muted">{fmt(eaten.kcal)} of {fmt(t.kcal)} kcal · target {targets.data?.source === "adaptive" ? "adapted to your real data" : targets.data?.source === "manual" ? "set by you" : "from formulas"} · <Link to="/progress">how it's worked out</Link></p>
+          </div>
+        ) : null}
+      </Card>
+    ),
+    next: (
+      <Card key="next" title={<div><span className="eyebrow">Next meal</span>{nextMeal && <h2 style={{ fontSize: "1.15rem" }}>{nextMeal.title}</h2>}</div>} action={<Link to="/plan">Full plan</Link>}>
+        {plan.isLoading ? <Skeleton height={80} /> : !plan.data ? (
+          <div className="stack">
+            <p className="muted small">No plan for today yet.</p>
+            <Link to="/plan" className="btn secondary">Make today's plan</Link>
+          </div>
+        ) : nextMeal ? (
+          <div className="stack">
+            <div className="row between small"><span className="chip you">{SLOT_LABEL[nextMeal.slot]} · {nextMeal.time}</span>
+              {foods && <span className="muted tnum">{fmt(mealNutrients(nextMeal, uid, foods).kcal)} kcal</span>}</div>
+            {foods && portionFor(nextMeal, uid).map(({ dish, portion }) => (
+              <div key={dish} className="small"><span className="bold">{dish}</span>{portion.serving_hint ? ` · ${portion.serving_hint}` : ""}<br /><span className="muted">{describeIngredients(portion, foods)}</span></div>
+            ))}
+            <div className="row">
+              <Button onClick={() => ateAsPlanned(nextMeal)} loading={logging === nextMeal.slot}><Check size={18} aria-hidden /> Ate as planned</Button>
+              <Link className="btn ghost" to={`/log?slot=${nextMeal.slot}`}>Log something else</Link>
+            </div>
+          </div>
+        ) : <p className="muted small">All of today's planned meals are logged. Nice work.</p>}
+      </Card>
+    ),
+    water: (
+      <Card key="water" className="tinted" >
+        <div className="row nowrap" style={{ ["--c" as string]: "var(--c-water)", gap: 16 }}>
+          <Ring value={waterTotal} max={waterGoal} size={76} stroke={8} color="var(--c-water)" label={`${waterTotal} of ${waterGoal} ml water`}>
+            <Droplets size={22} color="var(--c-water)" aria-hidden />
+          </Ring>
+          <div className="grow">
+            <div className="bold">Water</div>
+            <div className="small muted tnum">{(waterTotal / 1000).toFixed(1)} of {(waterGoal / 1000).toFixed(1)} L {waterTotal >= waterGoal ? "· goal reached" : ""}</div>
+            <div className="row" style={{ marginTop: 8 }}>
+              <Button size="sm" variant="secondary" onClick={() => addWater(250)}>+ Glass</Button>
+              <Button size="sm" variant="secondary" onClick={() => addWater(500)}>+ Bottle</Button>
+            </div>
+          </div>
+        </div>
+      </Card>
+    ),
+    rituals: (() => {
+      const habits = habitsForDate(today);
+      const done = habits.filter((h) => todayChecks.has(h.key)).length;
+      const g = garden(activeDates, today);
+      const days = streak(activeDates, today);
+      return (
+        <Link key="rituals" to="/wellness" className="card pressable">
+          <div className="row nowrap" style={{ ["--c" as string]: "var(--c-fibre)", gap: 14 }}>
+            <span className="tile-icon lg"><Sprout size={24} aria-hidden /></span>
+            <div className="grow">
+              <div className="bold">Today's rituals</div>
+              <div className="small muted">{done} of 3 habits{game ? ` · ${g.plants.filter((p) => p.stage === 4).length} plants in bloom` : ""}</div>
+            </div>
+            {game && days > 0 && <span className="streak"><Flame size={14} aria-hidden /> {days}</span>}
+            <ChevronRight size={18} className="faint" aria-hidden />
+          </div>
+          <div className="row" style={{ marginTop: 12, ["--gap" as string]: "6px" }}>
+            {habits.map((h) => <span key={h.key} className={`chip ${todayChecks.has(h.key) ? "good" : ""}`}>{todayChecks.has(h.key) ? "✓ " : ""}{h.title}</span>)}
+          </div>
+        </Link>
+      );
+    })(),
+    body: (
+      <Card key="body" title={<div className="row"><Watch size={18} aria-hidden className="muted" /><h2>Body</h2></div>} action={<Link to="/activity">Details</Link>}>
+        {sync.data?.last_sync_at ? (
+          <div className="stack">
+            <div className="grid-3">
+              <BodyStat icon={<Footprints size={16} aria-hidden />} color="var(--c-move)" label="Steps" value={fmt(steps)} sub={profile?.steps_target ? `of ${fmt(profile.steps_target)}` : ""} pct={steps && profile?.steps_target ? steps / profile.steps_target : null} />
+              <BodyStat icon={<Moon size={16} aria-hidden />} color="var(--c-sleep)" label="Sleep" value={minutesText(sleepMin)} sub="last night" pct={sleepMin ? sleepMin / 480 : null} />
+              <BodyStat icon={<HeartPulse size={16} aria-hidden />} color="var(--c-heart)" label="Resting" value={restingHr ? fmt(restingHr) : "–"} sub="bpm" pct={null} />
+            </div>
+            <div className="row xs muted"><Chip tone="wearable">Watch</Chip> Synced {relativeTime(sync.data.last_sync_at)}</div>
+          </div>
+        ) : (
+          <div className="row nowrap small">
+            <p className="muted grow">Connect a Galaxy Watch, Pixel Watch or Fitbit through the Android companion to see steps, sleep and heart data.</p>
+            <Link to="/settings#devices" className="btn secondary sm">Connect</Link>
+          </div>
+        )}
+      </Card>
+    ),
+    weight: (() => {
+      const tz = profile?.timezone ?? "Asia/Kolkata";
+      const series = trendSeries((weights.data ?? []).map((w) => ({ date: localDate(new Date(w.measured_at), tz), kg: Number(w.weight_kg) })));
+      const latest = series.at(-1);
+      if (!latest) {
+        return (
+          <Link key="weight" to="/progress" className="card pressable row nowrap" style={{ ["--c" as string]: "var(--c-fat)" }}>
+            <span className="tile-icon"><Scale size={18} aria-hidden /></span>
+            <span className="grow small"><span className="bold">Log your weight</span><br /><span className="muted">A weekly weigh-in keeps your targets accurate.</span></span>
+            <ChevronRight size={18} className="faint" aria-hidden />
+          </Link>
+        );
+      }
+      const start = Number(goal?.start_weight_kg ?? latest.trend);
+      const target = goal ? Number(goal.target_weight_kg) : null;
+      const pct = target != null && start !== target ? Math.max(0, Math.min(1, (start - latest.trend) / (start - target))) : null;
+      return (
+        <Link key="weight" to="/progress" className="card pressable stack" style={{ ["--c" as string]: "var(--c-fat)" }}>
+          <div className="row nowrap">
+            <span className="tile-icon"><Scale size={18} aria-hidden /></span>
+            <div className="grow"><div className="bold">Weight trend</div><div className="small muted">Smoothed, so daily swings don't worry you</div></div>
+            <div className="display num" style={{ fontSize: "1.5rem" }}>{latest.trend.toFixed(1)}<span className="small muted"> kg</span></div>
+          </div>
+          {pct != null && target != null && (
+            <>
+              <div className="meter"><span style={{ width: `${pct * 100}%` }} /></div>
+              <div className="row between xs muted"><span>Start {start.toFixed(1)}</span><span>{Math.round(pct * 100)}% of the way</span><span>Goal {target.toFixed(1)}</span></div>
+            </>
+          )}
+        </Link>
+      );
+    })(),
+    reminders: (() => {
+      const upcoming = (reminders.data ?? []).filter((r) => r.enabled && r.next_fire_at).sort((a, b) => String(a.next_fire_at).localeCompare(String(b.next_fire_at))).slice(0, 3);
+      if (!upcoming.length) return null;
+      return (
+        <Card key="reminders" title={<div className="row"><CalendarClock size={18} aria-hidden className="muted" /><h2>Coming up</h2></div>} action={<Link to="/reminders">All</Link>}>
+          <div className="list">
+            {upcoming.map((r) => (
+              <div key={r.id} className="list-item small" style={{ minHeight: 48, padding: "8px 2px" }}>
+                <span className="grow bold">{r.title}</span>
+                <span className="muted tnum">{new Date(String(r.next_fire_at)).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      );
+    })(),
+    partner: (() => {
+      if (!partner) return null;
+      const incoming = (cheers.data ?? []).filter((c) => c.to_user === uid && !c.read_at);
+      const active = (couple.data?.challenges ?? []).find((c) => c.starts_on <= today && c.ends_on >= today);
+      const done = active ? new Set((couple.data?.entries ?? []).filter((e) => e.challenge_id === active.id).map((e) => e.entry_date)).size : 0;
+      return (
+        <Link key="partner" to="/together" className="card pressable stack" style={{ ["--c" as string]: "var(--c-heart)" }}>
+          <div className="row nowrap">
+            <span className="tile-icon"><HeartHandshake size={18} aria-hidden /></span>
+            <div className="grow"><div className="bold">You & {partner.display_name.split(" ")[0]}</div>
+              <div className="small muted">{active ? `${active.title}: ${done} of ${active.target}` : "Start a couple challenge this week"}</div></div>
+            <ChevronRight size={18} className="faint" aria-hidden />
+          </div>
+          {incoming[0] && <div className="cheer small"><span className="emoji" aria-hidden>{incoming[0].emoji ?? "💚"}</span><span className="grow bold">{incoming[0].message}</span></div>}
+        </Link>
+      );
+    })(),
+    tomorrow: (
+      <Card key="tomorrow" className="soft">
+        {tomorrow.data ? (
+          <Link to={`/plan/${addDays(today, 1)}`} className="row nowrap" style={{ textDecoration: "none", color: "inherit" }}>
+            <span className="tile-icon" style={{ ["--c" as string]: "var(--accent)" }}><Check size={18} aria-hidden /></span>
+            <span className="grow small"><span className="bold">Tomorrow is planned</span><br /><span className="muted">{tomorrow.data.content?.meals?.slice(0, 2).map((m) => m.title).join(" · ")}</span></span>
+            <ChevronRight size={18} className="faint" aria-hidden />
+          </Link>
+        ) : (
+          <p className="small muted">Tomorrow's plan will be prepared this evening. <Link to={`/plan/${addDays(today, 1)}`}>Make it now</Link></p>
+        )}
+      </Card>
+    ),
+    reports: flagged.length > 0 ? (
+      <Card key="reports" title={<div className="row"><FileWarning size={18} aria-hidden style={{ color: "var(--warn)" }} /><h2>Discuss with a doctor</h2></div>} action={<Link to="/reports">All</Link>}>
+        <div className="list">
+          {flagged.map((d) => (
+            <Link key={d.document_id} to={`/reports/${d.document_id}`} className="list-item list-link small">
+              <span className="grow">{d.medical_documents?.lab_name || d.medical_documents?.file_name || "Report"}<br /><span className="muted xs">{d.medical_documents?.report_date ?? ""}</span></span>
+              <Chip tone={d.max_severity === "urgent" ? "bad" : "warn"}>{d.max_severity === "urgent" ? "Prompt attention" : "See a doctor"}</Chip>
+            </Link>
+          ))}
+        </div>
+      </Card>
+    ) : null,
+  };
+
+  const order = ORDER[part];
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar">
-        <div>
-          <h1>{greeting}{profile?.display_name ? `, ${profile.display_name.split(" ")[0]}` : ""}</h1>
-          <span className="sub">{longDate(today)}</span>
+      <header className="topbar">
+        <div className="grow">
+          <span className="eyebrow">{longDate(today)}</span>
+          <h1>{GREETING[part]}{first ? `, ${first}` : ""}</h1>
         </div>
         <Link to="/inbox" className="icon-btn" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
           <Bell size={20} aria-hidden />
-          {unread > 0 && <span className="chip bad" style={{ position: "absolute", transform: "translate(14px,-14px)" }}>{unread}</span>}
+          {unread > 0 && <span className="badge-dot">{unread > 9 ? "9+" : unread}</span>}
         </Link>
-      </div>
+      </header>
 
-      {(plan.data?.rationale || summary.data) && (
-        <Card className="brief stack">
-          <div className="row"><Sparkles size={18} aria-hidden style={{ color: "var(--primary)" }} /><span className="bold">Today's brief</span><ProvenanceChip value="ai_generated" /></div>
-          {plan.data?.rationale && <p>{plan.data.rationale}</p>}
-          {summary.data?.content.note.tomorrow_focus?.length ? (
-            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-              {summary.data.content.note.tomorrow_focus.map((x) => <li key={x}>{x}</li>)}
-            </ul>
-          ) : null}
-        </Card>
-      )}
-
-      <div className="wide-2">
-        <div className="stack">
-          <Card>
-            {targets.isLoading ? <Skeleton height={140} /> : targets.error ? (
-              <Alert tone="warn" title="Targets unavailable">{(targets.error as Error).message}</Alert>
-            ) : t ? (
-              <div className="row nowrap" style={{ gap: 20 }}>
-                <Ring value={eaten.kcal} max={t.kcal} label={`${Math.round(eaten.kcal)} of ${t.kcal} kilocalories eaten`}>
-                  <div className="tnum bold" style={{ fontSize: "1.5rem" }}>{fmt(Math.abs(t.kcal - eaten.kcal))}</div>
-                  <div className="xs muted">{eaten.kcal > t.kcal ? "kcal over" : "kcal left"}</div>
-                </Ring>
-                <div className="stack grow">
-                  <Meter label="Protein" value={eaten.protein_g} max={t.protein_g} />
-                  <Meter label="Carbs" value={eaten.carbs_g} max={t.carbs_g} />
-                  <Meter label="Fat" value={eaten.fat_g} max={t.fat_g} />
-                  <Meter label="Fibre" value={eaten.fibre_g} max={t.fibre_g} />
-                </div>
-              </div>
-            ) : null}
-            {t && <p className="xs muted" style={{ marginTop: 10 }}>{fmt(eaten.kcal)} eaten of {fmt(t.kcal)} kcal · target {targets.data?.source === "adaptive" ? "adapted to your real data" : targets.data?.source === "manual" ? "set by you" : "from formulas"} · <Link to="/progress">how it's calculated</Link></p>}
-          </Card>
-
-          <Card title="Next meal" action={<Link to="/plan" className="small">Full plan</Link>}>
-            {plan.isLoading ? <Skeleton height={80} /> : !plan.data ? (
-              <div className="stack">
-                <p className="muted small">No plan for today yet.</p>
-                <Link to="/plan" className="btn secondary">Make today's plan</Link>
-              </div>
-            ) : nextMeal ? (
-              <div className="stack">
-                <div className="row between"><span className="bold">{SLOT_LABEL[nextMeal.slot]} · {nextMeal.time}</span>
-                  {foods && <span className="small muted tnum">{fmt(mealNutrients(nextMeal, uid, foods).kcal)} kcal</span>}</div>
-                <p>{nextMeal.title}</p>
-                {foods && portionFor(nextMeal, uid).map(({ dish, portion }) => (
-                  <div key={dish} className="small"><span className="bold">{dish}</span>{portion.serving_hint ? ` · ${portion.serving_hint}` : ""}<br /><span className="muted">{describeIngredients(portion, foods)}</span></div>
-                ))}
-                <div className="row">
-                  <Button onClick={() => ateAsPlanned(nextMeal)} loading={logging === nextMeal.slot}><Check size={18} aria-hidden /> Ate as planned</Button>
-                  <Link className="btn secondary" to={`/log?slot=${nextMeal.slot}`}>Log something else</Link>
-                </div>
-              </div>
-            ) : <p className="muted small">All of today's planned meals are logged. Nice work.</p>}
-          </Card>
-        </div>
-
-        <div className="stack">
-          <Card title={<div className="row"><Droplets size={18} aria-hidden style={{ color: "var(--chart-4)" }} /><h2>Water</h2></div>}>
-            <div className="stack">
-              <Meter label="Today" value={waterTotal} max={t?.water_ml ?? 2500} unit="ml" />
-              <div className="row">
-                <Button variant="secondary" onClick={() => addWater(250)}>+ 250 ml</Button>
-                <Button variant="secondary" onClick={() => addWater(500)}>+ 500 ml</Button>
-              </div>
-            </div>
-          </Card>
-
-          <Card title={<div className="row"><Watch size={18} aria-hidden /><h2>Body</h2></div>} action={<Link to="/activity" className="small">Details</Link>}>
-            {sync.data?.last_sync_at ? (
-              <div className="stack">
-                <div className="grid-3">
-                  <Stat label="Steps" value={fmt(metric("steps"))} sub={<><Footprints size={12} aria-hidden /> goal {fmt(profile?.steps_target)}</>} />
-                  <Stat label="Sleep" value={minutesText(sleepMin)} sub={<><Moon size={12} aria-hidden /> last night</>} />
-                  <Stat label="Resting HR" value={restingHr ? `${fmt(restingHr)}` : "–"} sub={<><HeartPulse size={12} aria-hidden /> bpm</>} />
-                </div>
-                <div className="row xs muted"><ProvenanceChip value="wearable" /> Synced {relativeTime(sync.data.last_sync_at)}</div>
-              </div>
-            ) : (
-              <div className="stack small">
-                <p className="muted">Connect your Galaxy Watch, Pixel Watch or Fitbit through the Android companion to see steps, sleep and heart data here.</p>
-                <Link to="/settings#devices" className="btn secondary sm">Connect a watch</Link>
-              </div>
+      <section className="card stack" aria-label="Your briefing from Ojas">
+        <div className="agent-card">
+          <Orb size={44} />
+          <div className="stack grow" style={{ ["--gap" as string]: "6px" }}>
+            <span className="row xs muted" style={{ ["--gap" as string]: "6px" }}><strong style={{ color: "var(--text)" }}>Ojas</strong> · your {part === "morning" ? "morning briefing" : part === "midday" ? "midday check-in" : "evening wrap-up"}</span>
+            {brief.map((l) => <p key={l} className="says">{l}</p>)}
+            {part === "morning" && focus.length > 0 && (
+              <ul className="small" style={{ margin: "2px 0 0", paddingLeft: 18 }}>{focus.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul>
             )}
-          </Card>
-
-          {flagged.length > 0 && (
-            <Card title="Reports to discuss with a doctor" action={<Link to="/reports" className="small">All</Link>}>
-              <div className="list">
-                {flagged.map((d) => (
-                  <Link key={d.document_id} to={`/reports/${d.document_id}`} className="list-item list-link small">
-                    <span className="grow">{d.medical_documents?.lab_name || d.medical_documents?.file_name || "Report"}<br /><span className="muted xs">{d.medical_documents?.report_date ?? ""}</span></span>
-                    <Chip tone={d.max_severity === "urgent" ? "bad" : "warn"}>{d.max_severity === "urgent" ? "Prompt attention" : "See a doctor"}</Chip>
-                  </Link>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          <Card className="soft">
-            {tomorrow.data ? (
-              <div className="row between"><span className="small"><Check size={14} aria-hidden /> Tomorrow's plan is ready.</span><Link className="small" to={`/plan/${addDays(today, 1)}`}>See it</Link></div>
-            ) : (
-              <p className="small muted">Tomorrow's plan will be prepared this evening automatically. <Link to={`/plan/${addDays(today, 1)}`}>Make it now</Link></p>
-            )}
-          </Card>
+          </div>
         </div>
-      </div>
+        <div className="ask-chips">
+          {askChips.map((q) => <Link key={q} to={`/assistant?q=${encodeURIComponent(q)}`} className="ask-chip">{q}</Link>)}
+        </div>
+      </section>
+
+      <div className="flow">{order.map((k) => sections[k])}</div>
+    </div>
+  );
+}
+
+function BodyStat({ icon, color, label, value, sub, pct }: { icon: ReactNode; color: string; label: string; value: string; sub: string; pct: number | null }) {
+  return (
+    <div className="stat" style={{ ["--c" as string]: color }}>
+      <span className="row small" style={{ ["--gap" as string]: "6px", color }}>{icon}<span className="label" style={{ color: "var(--muted)" }}>{label}</span></span>
+      <span className="value">{value}</span>
+      <span className="xs muted">{sub}</span>
+      {pct != null && <div className="meter" style={{ height: 5, marginTop: 4 }}><span style={{ width: `${Math.min(1, pct) * 100}%` }} /></div>}
     </div>
   );
 }

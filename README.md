@@ -1,10 +1,13 @@
-# Aahara: a personal health agent for two
+# Ojas: vitality, in rhythm
 
-Aahara (ఆహారం, "food") is a proactive AI health, nutrition and weight-management app for a couple who cook together. It plans tomorrow's meals for both of you while you sleep, sizes each portion to each person's own targets, explains your lab reports in plain language, logs food from a photo or your voice, syncs Galaxy Watch, Pixel Watch and Fitbit data, and sends context-aware reminders.
+Ojas (OH-jus; in Ayurveda, the essence of vitality) is a proactive AI health, nutrition and weight-management companion for a couple who cook together. Live at https://app.pramodbenno.in. It plans tomorrow's meals for both of you while you sleep, sizes each portion to each person's own targets, explains your lab reports in plain language, logs food from a photo or your voice, syncs Galaxy Watch, Pixel Watch and Fitbit data, and sends context-aware reminders.
 
 It is built for Indian, and especially Telangana and South Indian, home cooking, and it never pretends an estimate is a fact: every number shows where it came from.
 
 ## What it does
+
+New in the redesign: a time-aware Today screen led by the Ojas companion, a Wellness space (daily habits, a garden that only grows, guided breathing, a food quiz built from IFCT data, badges, all optional), and a Together space for couple challenges and encouragement. See [docs/design-system.md](docs/design-system.md).
+
 
 | Area | What you get |
 |---|---|
@@ -25,7 +28,7 @@ It is built for Indian, and especially Telangana and South Indian, home cooking,
 flowchart LR
   subgraph Phone["Phones and browsers"]
     PWA["React PWA<br/>GitHub Pages"]
-    AND["Aahara Sync<br/>Android companion"]
+    AND["Ojas Sync<br/>Android companion"]
     HC["Health Connect<br/>Samsung Health · Fitbit · Pixel Watch"]
   end
   subgraph SB["Supabase"]
@@ -77,4 +80,4 @@ npm test                             # shared logic, database/RLS and web tests
 
 ## Medical disclaimer
 
-Aahara provides general nutrition and wellness guidance. It does not diagnose conditions, and it never starts, stops or changes prescribed medicines. Always follow your doctor's advice.
+Ojas provides general nutrition and wellness guidance. It does not diagnose conditions, and it never starts, stops or changes prescribed medicines. Always follow your doctor's advice.

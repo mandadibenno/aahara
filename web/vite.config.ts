@@ -6,11 +6,22 @@ import { fileURLToPath } from "node:url";
 // VITE_BASE is "/" for a custom domain or "/<repo>/" for https://<user>.github.io/<repo>/.
 const base = process.env.VITE_BASE || "/";
 
-export default defineConfig({
+// "design-preview" mode (npm run dev:preview) swaps the Supabase client for an in-memory
+// sample-data stand-in so every screen can be reviewed. It can never be built for production.
+export default defineConfig(({ mode, command }) => {
+  const preview = mode === "design-preview";
+  if (preview && command === "build") throw new Error("The design preview is for local development only.");
+  return {
   base,
   resolve: {
-    alias: { "@core": fileURLToPath(new URL("../supabase/functions/_shared/core", import.meta.url)) },
+    alias: [
+      { find: "@core", replacement: fileURLToPath(new URL("../supabase/functions/_shared/core", import.meta.url)) },
+      ...(preview ? [{ find: /^(?:\.\.?\/)+(?:lib\/)?supabase\.ts$/, replacement: fileURLToPath(new URL("./src/dev/fakeSupabase.ts", import.meta.url)) }] : []),
+    ],
   },
+  define: preview
+    ? { "import.meta.env.VITE_SUPABASE_URL": JSON.stringify("http://design-preview.invalid"), "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify("design-preview") }
+    : {},
   plugins: [
     react(),
     VitePWA({
@@ -20,11 +31,11 @@ export default defineConfig({
       registerType: "prompt",
       injectRegister: false,
       manifest: {
-        name: "Aahara: personal health agent",
-        short_name: "Aahara",
-        description: "Meal plans, food logging, reports and wearable insights for you and your partner.",
-        theme_color: "#0f766e",
-        background_color: "#faf9f6",
+        name: "Ojas: vitality, in rhythm",
+        short_name: "Ojas",
+        description: "Your AI health companion for two: meal plans, food logging, reports, wearable insights and wellness rituals.",
+        theme_color: "#1d5545",
+        background_color: "#f6f2ea",
         display: "standalone",
         orientation: "portrait",
         start_url: base,
@@ -48,4 +59,5 @@ export default defineConfig({
     setupFiles: ["src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },
+  };
 });

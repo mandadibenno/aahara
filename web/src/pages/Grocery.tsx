@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Printer, Share2, ShoppingBasket } from "lucide-react";
+import { Printer, Share2 } from "lucide-react";
 import { addDays } from "@core/time.ts";
 import { groceryTotals } from "@core/planner.ts";
 import type { FoodLike } from "@core/nutrition.ts";
@@ -11,6 +11,7 @@ import { foodsFor } from "../lib/planLog.ts";
 import { shortDate } from "../lib/format.ts";
 import { Button, Card, Empty, Loading, Segmented, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const AISLES: Record<string, string> = {
   grain: "Grains & millets", millet: "Grains & millets", pulse: "Dals & legumes", soy: "Dals & legumes",
@@ -89,16 +90,14 @@ export function Grocery() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar">
-        <div><h1>Grocery list</h1><span className="sub">{shortDate(from)} – {shortDate(to)} · {plans.data?.length ?? 0} planned days</span></div>
-        <div className="row no-print">
+      <PageHeader eyebrow="Kitchen" title="Grocery list" sub={`${shortDate(from)} – ${shortDate(to)} · ${plans.data?.length ?? 0} planned days`}
+        actions={<span className="row no-print">
           <button className="icon-btn" onClick={share} aria-label="Share list"><Share2 size={18} aria-hidden /></button>
           <button className="icon-btn" onClick={() => window.print()} aria-label="Print list"><Printer size={18} aria-hidden /></button>
-        </div>
-      </div>
+        </span>} />
       <div className="no-print"><Segmented label="Start" value={start} onChange={setStart} options={[{ value: "tomorrow", label: "From tomorrow" }, { value: "today", label: "From today" }]} /></div>
       {plans.isLoading || (plans.data?.length && !foods) ? <Loading /> : !items.length ? (
-        <Card><Empty icon={<ShoppingBasket size={32} aria-hidden />} title="No plans in this range yet" action={<Link className="btn secondary" to="/plan">Go to plans</Link>}>
+        <Card><Empty illo="basket" title="No plans in this range yet" action={<Link className="btn secondary" to="/plan">Go to plans</Link>}>
           The list is built from your meal plans for both of you, with about 10% extra on fresh produce.
         </Empty></Card>
       ) : (

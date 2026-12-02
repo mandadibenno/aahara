@@ -9,6 +9,7 @@ import { fmt } from "../lib/format.ts";
 import type { ShareScope } from "../lib/types.ts";
 import { Alert, Button, Card, Field, Loading, Stat, Switch, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const SCOPES: { scope: ShareScope; label: string; help: string }[] = [
   { scope: "summary", label: "Daily summary & weekly report", help: "The agent's notes about your day and week." },
@@ -101,7 +102,7 @@ export function Household() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Partner</h1></div>
+      <PageHeader eyebrow="Together" title="Partner & sharing" sub="You decide exactly what your partner can see." />
 
       {!partner ? (
         <>

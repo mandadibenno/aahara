@@ -92,7 +92,7 @@ export function ReportDetail() {
     <div className="stack stack-lg">
       <div className="topbar">
         <Link to="/reports" className="icon-btn" aria-label="Back to reports"><ArrowLeft size={18} aria-hidden /></Link>
-        <div className="grow"><h1 style={{ fontSize: "1.25rem" }}>{doc.lab_name || doc.file_name}</h1><span className="sub">{doc.report_date ? shortDate(doc.report_date) : ""} {doc.name_on_report ? `· ${doc.name_on_report}` : ""}</span></div>
+        <div className="grow"><span className="eyebrow">Report</span><h1 style={{ fontSize: "1.5rem" }}>{doc.lab_name || doc.file_name}</h1><span className="sub">{doc.report_date ? shortDate(doc.report_date) : ""} {doc.name_on_report ? `· ${doc.name_on_report}` : ""}</span></div>
         <button className="icon-btn" onClick={openOriginal} aria-label="Open original file"><ExternalLink size={18} aria-hidden /></button>
       </div>
 

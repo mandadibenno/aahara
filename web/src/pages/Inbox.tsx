@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { BellOff } from "lucide-react";
 import { useNotifications, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { relativeTime } from "../lib/format.ts";
 import { Card, Empty, Loading } from "../components/ui.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 export function Inbox() {
   const uid = useUserId();
@@ -22,9 +22,9 @@ export function Inbox() {
   const skipped = (data ?? []).filter((n) => n.status === "skipped").length;
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Notifications</h1></div>
+      <PageHeader eyebrow="Inbox" title="Notifications" />
       {isLoading ? <Loading /> : visible.length === 0 ? (
-        <Empty icon={<BellOff aria-hidden />} title="Nothing yet">Plans, report results and reminders will appear here.</Empty>
+        <Empty illo="bell" title="All quiet for now">Plans, report results and reminders will appear here.</Empty>
       ) : (
         <Card className="list">
           {visible.map((n) => (

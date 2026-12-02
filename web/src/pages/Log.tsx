@@ -13,6 +13,7 @@ import { fmt, SLOT_LABEL, slotForTime } from "../lib/format.ts";
 import type { FoodLog, LoggedItem } from "../lib/types.ts";
 import { Alert, Button, Card, Chip, Empty, Field, ProvenanceChip, Sheet, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 type Mode = "photo" | "voice" | "text" | "search" | "saved";
 
@@ -209,7 +210,7 @@ export function LogPage() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Log food</h1><span className="sub tnum">{fmt(dayTotal)} kcal today</span></div>
+      <PageHeader eyebrow="Nourish" title="Log food" sub={<span className="tnum">{fmt(dayTotal)} kcal logged today</span>} />
 
       <div className="pill-row" role="group" aria-label="Meal">
         {MEAL_SLOTS.map((s) => <button key={s} className="pill" aria-pressed={s === slot} onClick={() => setSlot(s)}>{SLOT_LABEL[s]}</button>)}
@@ -273,7 +274,7 @@ export function LogPage() {
                 </button>
               ))}
             </div>
-          ) : <Empty title="No saved meals yet">Tick "save as a meal" when logging something you eat often.</Empty>
+          ) : <Empty illo="bowl" title="No saved meals yet">Tick "save as a meal" when logging something you eat often.</Empty>
         )}
         {error && <div style={{ marginTop: 12 }}><Alert tone="bad">{error}</Alert></div>}
       </Card>

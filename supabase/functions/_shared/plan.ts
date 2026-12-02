@@ -18,7 +18,7 @@ import type { Admin } from "./supabase.ts";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export const PLAN_SYSTEM = `You are the meal-planning engine of Aahara, a personal nutrition app for people in India, mainly Telangana and South Indian home cooking. You plan one day of meals.
+export const PLAN_SYSTEM = `You are the meal-planning engine of Ojas, a personal nutrition app for people in India, mainly Telangana and South Indian home cooking. You plan one day of meals.
 
 How to plan:
 - Practical, affordable home-made Indian and South Indian food: idli, dosa, pesarattu, upma, pongal, poha, rice with pappu / sambar / rasam / curd, jonna rotte, ragi, millets, chapati, seasonal vegetables and fruit, and eggs, chicken or fish where the diet allows. No expensive imported or "diet" products. No supplements.

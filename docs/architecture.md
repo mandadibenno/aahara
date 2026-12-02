@@ -54,7 +54,7 @@ sequenceDiagram
 ## Wearable data flow
 
 1. Samsung Health, the Fitbit app and the Pixel Watch app write to **Health Connect** on the phone.
-2. **Aahara Sync** reads it: daily totals through Health Connect's aggregation (which de-duplicates across apps using the priority you set), and sleep, workouts and weigh-ins as individual records with their Health Connect ids.
+2. **Ojas Sync** reads it: daily totals through Health Connect's aggregation (which de-duplicates across apps using the priority you set), and sleep, workouts and weigh-ins as individual records with their Health Connect ids.
 3. It uploads to `wearable-ingest` with a per-device token (only a SHA-256 hash is stored server-side).
 4. The function validates ranges, drops impossible values, removes overlapping sessions and weigh-ins written by two different apps, and upserts by id, so re-syncs update instead of duplicating.
 5. `wearable_sync_status` records what was granted or denied and when the last sync happened. The app shows this on every wearable tile.

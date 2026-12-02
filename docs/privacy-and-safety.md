@@ -30,4 +30,4 @@
 
 ## Regulatory notes (India)
 
-Aahara is designed as a personal tool for two people. If you ever offer it to others, review your obligations under the Digital Personal Data Protection Act 2023 (notice, purpose limitation, data-principal rights) and medical-device rules before doing so.
+Ojas is designed as a personal tool for two people. If you ever offer it to others, review your obligations under the Digital Personal Data Protection Act 2023 (notice, purpose limitation, data-principal rights) and medical-device rules before doing so.

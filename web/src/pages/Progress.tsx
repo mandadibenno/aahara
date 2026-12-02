@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
-import { Flag, TrendingDown } from "lucide-react";
+import { Flag } from "lucide-react";
 import { addDays, localDate } from "@core/time.ts";
 import { bmi, bmiCategoryAsian, detectPlateau, roadmap, trendSeries, weeklyRate } from "@core/weight.ts";
 import { useGoal, useIntakeRange, useProfile, useTargets, useUserId, useWeeklyReports, useWeights } from "../lib/hooks.ts";
@@ -10,6 +10,7 @@ import { supabase } from "../lib/supabase.ts";
 import { fmt, shortDate } from "../lib/format.ts";
 import { Alert, Button, Card, Empty, Field, Loading, ProvenanceChip, Sheet, Stat, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 export function Progress() {
   const uid = useUserId();
@@ -85,7 +86,7 @@ export function Progress() {
   const t = targets.data;
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Progress</h1></div>
+      <PageHeader eyebrow="Your journey" title="Progress" sub="Trends over days, not single weigh-ins." />
 
       <div className="grid-3">
         <Stat label="Trend weight" value={latest ? `${fmt(latest.trend, 1)} kg` : "–"} sub={latest ? `last weigh-in ${fmt(latest.kg, 1)} kg` : "no weigh-ins yet"} />
@@ -97,7 +98,7 @@ export function Progress() {
 
       <Card title="Weight" action={<ProvenanceChip value="self_reported" />}>
         {weights.isLoading ? <Loading /> : series.length < 2 ? (
-          <Empty icon={<TrendingDown size={30} aria-hidden />} title="Weigh in a few times to see your trend">Weigh on 2-3 mornings a week, after the toilet and before eating.</Empty>
+          <Empty illo="trend" title="Weigh in a few times to see your trend">Weigh on 2-3 mornings a week, after the toilet and before eating.</Empty>
         ) : (
           <>
             <div style={{ height: 220 }} aria-hidden>

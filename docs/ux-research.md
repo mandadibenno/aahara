@@ -1,6 +1,6 @@
 # UX research and design rationale
 
-This document records the competitor analysis and usability research behind Aahara's interface. Every visual and interaction decision in `web/` traces back to a finding here.
+This document records the competitor analysis and usability research behind Ojas's interface. Every visual and interaction decision in `web/` traces back to a finding here.
 
 ## 1. Competitor analysis
 
@@ -18,10 +18,10 @@ This document records the competitor analysis and usability research behind Aaha
 
 Sources: TechCrunch and Inc42 coverage of HealthifyMe Snap and Ria (2023-2025); 2026 calorie-tracker roundups (The Next Web, Jotform, programminginsider); MacroFactor's comparison pages; Google's Fitbit coach announcements (Aug 2025 - Mar 2026); Samsung developer blog on Health Connect. Vendor-published accuracy figures are treated as claims, not facts.
 
-### Gaps Aahara fills
+### Gaps Ojas fills
 
 1. **Couples who cook together.** No mainstream app plans one menu with two portion sizes, two calorie targets and one grocery list. This is the core differentiator.
-2. **The plan is ready before you wake up.** Competitors generate plans on demand (Fitbit's coach can take minutes). Aahara prepares tomorrow's plan every evening in the background.
+2. **The plan is ready before you wake up.** Competitors generate plans on demand (Fitbit's coach can take minutes). Ojas prepares tomorrow's plan every evening in the background.
 3. **Medical context with guardrails.** Reports are explained in plain language, but values are checked by deterministic rules as well as the AI, and nothing extracted by AI counts as clinical until the person confirms it.
 4. **Indian home food first.** Telangana and South Indian staples, household measures (katori, tumbler, phulka), and seasonal produce.
 5. **Data provenance.** Every number says where it came from: lab report, wearable estimate, AI estimate, or the person.

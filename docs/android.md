@@ -1,6 +1,6 @@
-# Android companion: Aahara Sync
+# Android companion: Ojas Sync
 
-Health Connect is an on-device Android API, so a website cannot read it. Aahara Sync is a small Android app that reads Health Connect and uploads to your Aahara backend. It covers:
+Health Connect is an on-device Android API, so a website cannot read it. Ojas Sync is a small Android app that reads Health Connect and uploads to your Ojas backend. It covers:
 
 - **Samsung Galaxy Watch / Samsung Health**: Samsung Health syncs to Health Connect in both directions.
 - **Google Pixel Watch / Fitbit**: the Fitbit app writes to Health Connect.
@@ -31,8 +31,8 @@ Open the `android/` folder, let Studio create the Gradle wrapper, and run on you
 ## Set up
 
 1. Make sure Samsung Health or the Fitbit app is syncing to Health Connect. Check in Health Connect → App permissions.
-2. In the web app: **Settings → Devices → Pair a phone**. On the same phone, tap **Open Aahara Sync**, or type the server address and code into the app.
-3. In Aahara Sync: **Allow access** → choose the data types. Allow **Access data in the background** for automatic hourly sync where offered.
+2. In the web app: **Settings → Devices → Pair a phone**. On the same phone, tap **Open Ojas Sync**, or type the server address and code into the app.
+3. In Ojas Sync: **Allow access** → choose the data types. Allow **Access data in the background** for automatic hourly sync where offered.
 4. Tap **Sync now**. The first sync sends the last 30 days.
 5. Wearing two devices? In Health Connect → **App priority**, put your main source first, so steps and calories aren't double-counted.
 

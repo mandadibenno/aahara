@@ -5,6 +5,7 @@ import { useAuth } from "./auth/AuthProvider.tsx";
 import { isConfigured } from "./env.ts";
 import { Layout } from "./components/Layout.tsx";
 import { Loading } from "./components/ui.tsx";
+import { Mark } from "./components/brand.tsx";
 import { useProfile } from "./lib/hooks.ts";
 import { supabase } from "./lib/supabase.ts";
 import { AuthPage } from "./pages/Auth.tsx";
@@ -25,6 +26,8 @@ const Reminders = lazy(() => import("./pages/Reminders.tsx").then((m) => ({ defa
 const Household = lazy(() => import("./pages/Household.tsx").then((m) => ({ default: m.Household })));
 const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ default: m.SettingsPage })));
 const More = lazy(() => import("./pages/More.tsx").then((m) => ({ default: m.More })));
+const Wellness = lazy(() => import("./pages/Wellness.tsx").then((m) => ({ default: m.Wellness })));
+const Together = lazy(() => import("./pages/Together.tsx").then((m) => ({ default: m.Together })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
 
 /** Keeps screens fresh when the background agent writes plans, analyses or notifications. */
@@ -83,6 +86,8 @@ function SignedIn() {
           <Route path="household" element={<Household />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="inbox" element={<Inbox />} />
+          <Route path="wellness" element={<Wellness />} />
+          <Route path="together" element={<Together />} />
           <Route path="more" element={<More />} />
           <Route path="today" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -95,7 +100,7 @@ function SignedIn() {
 export function App() {
   const { session, loading, recovering } = useAuth();
   if (!isConfigured) return <NotConfigured />;
-  if (loading) return <div className="main"><Loading label="Starting Aahara" /></div>;
+  if (loading) return <div className="splash" aria-busy="true" aria-label="Starting Ojas"><span className="mark"><Mark size={64} /></span></div>;
   if (!session || recovering) {
     return (
       <Routes>

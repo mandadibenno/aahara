@@ -5,7 +5,7 @@ export function registerServiceWorker(): void {
   if (!("serviceWorker" in navigator)) return;
   const wb = new Workbox(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
   wb.addEventListener("waiting", () => {
-    if (window.confirm("A new version of Aahara is ready. Reload now?")) {
+    if (window.confirm("A new version of Ojas is ready. Reload now?")) {
       wb.addEventListener("controlling", () => window.location.reload());
       wb.messageSkipWaiting();
     }

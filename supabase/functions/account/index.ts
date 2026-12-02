@@ -12,6 +12,8 @@ const OWNED: [table: string, column: string][] = [
   ["wearable_sync_status", "user_id"], ["device_links", "user_id"], ["reminders", "user_id"], ["notifications", "user_id"],
   ["ai_conversations", "user_id"], ["ai_messages", "user_id"], ["ai_memories", "user_id"], ["ai_usage", "user_id"],
   ["daily_summaries", "user_id"], ["weekly_reports", "user_id"], ["share_grants", "owner_id"], ["audit_log", "user_id"],
+  ["habit_checkins", "user_id"], ["mindful_sessions", "user_id"], ["achievements", "user_id"],
+  ["couple_challenge_entries", "user_id"], ["encouragements", "from_user"],
 ];
 
 async function allRows(a: Admin, table: string, column: string, userId: string) {

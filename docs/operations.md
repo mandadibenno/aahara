@@ -32,7 +32,7 @@ Function logs: Supabase Dashboard → Edge Functions → *function* → Logs.
 | "AI budget used up" | Raise it in Settings → Agent & AI, or wait for the 1st |
 | No push notifications | `VAPID_KEYS` set; the public key in `VITE_VAPID_PUBLIC_KEY` comes from the same pair; the browser allowed notifications; iPhone needs Home Screen install |
 | Sign-up email links fail | Auth → URL configuration includes the deployed URL; custom SMTP configured |
-| Watch data stale | Open Aahara Sync; check its permissions and background access; check `wearable_sync_status.last_error` |
+| Watch data stale | Open Ojas Sync; check its permissions and background access; check `wearable_sync_status.last_error` |
 
 ## Changing the database
 

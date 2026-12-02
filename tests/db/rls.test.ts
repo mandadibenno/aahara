@@ -199,6 +199,54 @@ describe("reminders", () => {
   });
 });
 
+describe("wellness activities", () => {
+  let household = "";
+  it("keeps habit check-ins private until the summary scope is shared", async () => {
+    await asUser(db, P, () => rows("insert into public.habit_checkins (user_id, checkin_date, habit) values ($1, '2026-12-02', 'hydration')", [P]));
+    await expect(asUser(db, P, () => rows("insert into public.habit_checkins (user_id, checkin_date, habit) values ($1, '2026-12-02', 'hydration')", [P]))).rejects.toThrow(/duplicate/);
+    await expect(asUser(db, N, () => rows("insert into public.habit_checkins (user_id, checkin_date, habit) values ($1, '2026-12-02', 'hydration')", [P]))).rejects.toThrow(/row-level security/);
+    let seen = await asUser(db, N, () => rows("select * from public.habit_checkins where user_id = $1", [P]));
+    expect(seen).toHaveLength(0);
+    await asUser(db, P, () => rows("select public.set_consent('partner_sharing', true)"));
+    await asUser(db, P, () => rows("select public.set_share_scope($1, 'summary', true)", [N]));
+    seen = await asUser(db, N, () => rows("select * from public.habit_checkins where user_id = $1", [P]));
+    expect(seen).toHaveLength(1);
+  });
+  it("keeps breathing sessions strictly private", async () => {
+    await asUser(db, P, () => rows("insert into public.mindful_sessions (user_id, seconds) values ($1, 120)", [P]));
+    expect(await asUser(db, N, () => rows("select * from public.mindful_sessions"))).toHaveLength(0);
+  });
+  it("lets only household members create and join couple challenges", async () => {
+    household = (await asUser(db, N, () => rows<{ household_id: string }>("select household_id from public.household_members where user_id = $1", [N])))[0].household_id;
+    const c = (await asUser(db, N, () => rows<{ id: string }>(
+      "insert into public.couple_challenges (household_id, kind, title, target, starts_on, ends_on, created_by) values ($1, 'walk_together', 'Evening walks', 5, '2026-12-01', '2026-12-07', $2) returning id",
+      [household, N],
+    )))[0].id;
+    await asUser(db, P, () => rows("insert into public.couple_challenge_entries (challenge_id, user_id, entry_date) values ($1, $2, '2026-12-02')", [c, P]));
+    await expect(asUser(db, P, () => rows("insert into public.couple_challenge_entries (challenge_id, user_id, entry_date) values ($1, $2, '2026-12-20')", [c, P]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(db, S, () => rows("insert into public.couple_challenge_entries (challenge_id, user_id, entry_date) values ($1, $2, '2026-12-02')", [c, S]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(db, S, () => rows(
+      "insert into public.couple_challenges (household_id, kind, title, target, starts_on, ends_on, created_by) values ($1, 'custom', 'Sneaky', 3, '2026-12-01', '2026-12-03', $2)",
+      [household, S],
+    ))).rejects.toThrow(/row-level security/);
+    expect(await asUser(db, S, () => rows("select * from public.couple_challenges"))).toHaveLength(0);
+    expect(await asUser(db, N, () => rows("select * from public.couple_challenge_entries"))).toHaveLength(1);
+  });
+  it("delivers encouragements only between partners", async () => {
+    await asUser(db, N, () => rows("insert into public.encouragements (household_id, from_user, to_user, emoji, message) values ($1, $2, $3, '💚', 'Proud of you')", [household, N, P]));
+    await expect(asUser(db, S, () => rows("insert into public.encouragements (household_id, from_user, to_user, message) values ($1, $2, $3, 'hi')", [household, S, P]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(db, N, () => rows("insert into public.encouragements (household_id, from_user, to_user, message) values ($1, $2, $3, 'hi')", [household, N, N]))).rejects.toThrow();
+    const inbox = await asUser(db, P, () => rows<{ message: string }>("select message from public.encouragements where to_user = $1", [P]));
+    expect(inbox.map((r) => r.message)).toEqual(["Proud of you"]);
+    expect(await asUser(db, S, () => rows("select * from public.encouragements"))).toHaveLength(0);
+    await asUser(db, P, () => rows("update public.encouragements set read_at = now() where to_user = $1", [P]));
+    await asUser(db, N, () => rows("update public.encouragements set message = 'edited' where from_user = $1", [N]));
+    const after = await asUser(db, P, () => rows<{ message: string; read_at: string | null }>("select message, read_at from public.encouragements"));
+    expect(after[0].message).toBe("Proud of you");
+    expect(after[0].read_at).not.toBeNull();
+  });
+});
+
 describe("account deletion", () => {
   it("removes every row that belongs to the person", async () => {
     await db.query("delete from auth.users where id = $1", [S]);

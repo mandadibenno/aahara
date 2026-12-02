@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarPlus, Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "lucide-react";
+import { Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "lucide-react";
 import { addDays } from "@core/time.ts";
 import { formatAmount } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";
@@ -12,6 +12,7 @@ import { fmt, shortDate, SLOT_LABEL } from "../lib/format.ts";
 import { describeIngredients, foodsFor, logPlannedMeal, mealNutrients, portionFor } from "../lib/planLog.ts";
 import { Alert, Button, Card, Empty, Field, Loading, ProvenanceChip, Segmented, Sheet, useToast } from "../components/ui.tsx";
 import { useToday } from "./Today.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 function cookTotals(d: PlanDish, foods: Map<string, FoodLike>): string {
   const acc = new Map<string, number>();
@@ -102,12 +103,8 @@ export function PlanPage() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar">
-        <h1>Meal plan</h1>
-        <div className="row">
-          <Link to="/grocery" className="btn secondary sm"><ShoppingBasket size={16} aria-hidden /> Grocery</Link>
-        </div>
-      </div>
+      <PageHeader eyebrow="Nourish" title="Meal plan" sub="Indian home food, balanced for both of you."
+        actions={<Link to="/grocery" className="btn secondary sm"><ShoppingBasket size={16} aria-hidden /> Grocery</Link>} />
 
       <div className="pill-row" role="group" aria-label="Day">
         {days.map((d) => (
@@ -126,7 +123,7 @@ export function PlanPage() {
 
       {plan.isLoading ? <Loading /> : !plan.data ? (
         <Card>
-          <Empty icon={<CalendarPlus size={32} aria-hidden />} title={`No plan for ${date === today ? "today" : shortDate(date)}`}
+          <Empty illo="calendar" title={`No plan for ${date === today ? "today" : shortDate(date)}`}
             action={!generating && <Button onClick={() => setSheet(true)}><Sparkles size={18} aria-hidden /> Make a plan</Button>}>
             Plans are prepared automatically every evening for the next day. You can also make one now.
           </Empty>

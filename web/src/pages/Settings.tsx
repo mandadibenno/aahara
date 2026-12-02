@@ -11,6 +11,7 @@ import { getTheme, setTheme } from "../lib/theme.ts";
 import type { ThemeChoice } from "../lib/theme.ts";
 import type { ConsentKind, Profile } from "../lib/types.ts";
 import { Alert, Button, Card, Chip, Field, Segmented, Switch, useToast } from "../components/ui.tsx";
+import { PageHeader } from "../components/brand.tsx";
 
 const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "health_data", label: "Store my health information", help: "Required for the app to work. Turning it off stops new data being stored; delete your account to remove existing data." },
@@ -87,7 +88,7 @@ export function SettingsPage() {
   }
 
   async function setConsent(kind: ConsentKind, granted: boolean) {
-    if (!granted && kind === "health_data" && !window.confirm("Without this consent, Aahara can't store new health data. Continue?")) return;
+    if (!granted && kind === "health_data" && !window.confirm("Without this consent, Ojas can't store new health data. Continue?")) return;
     const { error } = await supabase.rpc("set_consent", { p_kind: kind, p_granted: granted });
     if (error) toast(error.message);
     void qc.invalidateQueries({ queryKey: ["consents"] });
@@ -146,7 +147,7 @@ export function SettingsPage() {
 
   return (
     <div className="stack stack-lg">
-      <div className="topbar"><h1>Settings</h1></div>
+      <PageHeader eyebrow="You" title="Settings" />
 
       <Card title="Profile" as="section">
         <div className="stack" id="profile">
@@ -182,6 +183,8 @@ export function SettingsPage() {
             <Field label="Preparation time">{(id) => <input id={id} className="input" type="time" defaultValue={s.plan_prep_time.slice(0, 5)} onBlur={(e) => updateSettings({ plan_prep_time: e.target.value })} />}</Field>
             <Switch checked={s.daily_summary} onChange={(v) => updateSettings({ daily_summary: v })} label="Daily summary" />
             <Switch checked={s.weekly_report} onChange={(v) => updateSettings({ weekly_report: v })} label="Weekly progress report (Sundays)" />
+            <Switch checked={s.gamification ?? true} onChange={(v) => updateSettings({ gamification: v })} label="Garden, streaks and badges"
+              description="Playful extras in Wellness. Turn off for a calmer, simpler app; your habits and breathing stay available." />
             <Field label="Monthly AI budget (USD)" hint="AI features pause when the month's spend reaches this. Everything else keeps working.">
               {(id) => <input id={id} className="input" inputMode="decimal" defaultValue={budget} onBlur={(e) => updateSettings({ ai_monthly_budget_usd: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} />}
             </Field>
@@ -203,7 +206,7 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <Card title="What Aahara remembers">
+      <Card title="What Ojas remembers">
         <div className="stack" id="memory">
           <p className="small muted">The assistant and agent use these to personalise plans. Edit or delete anything.</p>
           <div className="list">
@@ -225,13 +228,13 @@ export function SettingsPage() {
 
       <Card title="Devices & watch sync">
         <div className="stack" id="devices">
-          <p className="small muted">Install <strong>Aahara Sync</strong> on your Android phone. It reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password.</p>
+          <p className="small muted">Install <strong>Ojas Sync</strong> on your Android phone. It reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password.</p>
           {pair ? (
             <Alert tone="good" title={`Pairing code: ${pair.code}`}>
               <div className="stack">
-                <span>Enter this in Aahara Sync within 10 minutes, with the server address below.</span>
+                <span>Enter this in Ojas Sync within 10 minutes, with the server address below.</span>
                 <code className="xs" style={{ overflowWrap: "anywhere" }}>{config.supabaseUrl}</code>
-                <a className="btn secondary sm" href={`aahara://pair?server=${encodeURIComponent(config.supabaseUrl)}&code=${encodeURIComponent(pair.code)}`}><Smartphone size={16} aria-hidden /> Open Aahara Sync on this phone</a>
+                <a className="btn secondary sm" href={`aahara://pair?server=${encodeURIComponent(config.supabaseUrl)}&code=${encodeURIComponent(pair.code)}`}><Smartphone size={16} aria-hidden /> Open Ojas Sync on this phone</a>
               </div>
             </Alert>
           ) : <Button variant="secondary" onClick={createPairCode} loading={busy === "pair"}><Smartphone size={16} aria-hidden /> Pair a phone</Button>}

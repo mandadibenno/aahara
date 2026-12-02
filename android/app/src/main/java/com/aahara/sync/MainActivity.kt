@@ -33,8 +33,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,12 +96,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AaharaTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
     val dark = isSystemInDarkTheme()
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = Color(0xFF5EEAD4))
-        else -> lightColorScheme(primary = Color(0xFF0F766E))
+    // Ojas palette (forest, turmeric, cream) so the companion matches the web app.
+    val scheme = if (dark) {
+        darkColorScheme(primary = Color(0xFF84CFAE), onPrimary = Color(0xFF0B231A), secondary = Color(0xFFF2B65A), background = Color(0xFF0E1512), surface = Color(0xFF151F1B))
+    } else {
+        lightColorScheme(primary = Color(0xFF1F5C4A), onPrimary = Color(0xFFFFFDF9), secondary = Color(0xFFD98E1F), background = Color(0xFFF6F2EA), surface = Color(0xFFFFFDF9))
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -147,9 +145,9 @@ private fun SyncScreen(permissionsVersion: Int, pendingPair: Pair<String, String
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Aahara Sync", style = MaterialTheme.typography.headlineMedium)
+        Text("Ojas Sync", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Sends your Galaxy Watch, Pixel Watch and Fitbit data from Health Connect to your private Aahara account. Read-only: it never changes your health data.",
+            "Sends your Galaxy Watch, Pixel Watch and Fitbit data from Health Connect to your private Ojas account. Read-only: it never changes your health data.",
             style = MaterialTheme.typography.bodyMedium,
         )
 
@@ -161,7 +159,7 @@ private fun SyncScreen(permissionsVersion: Int, pendingPair: Pair<String, String
         }
 
         if (creds == null) {
-            InfoCard("1. Pair with your account", "In the Aahara web app go to Settings → Devices → Pair a phone. Enter the server address and code shown there.") {
+            InfoCard("1. Pair with your account", "In the Ojas web app go to Settings → Devices → Pair a phone. Enter the server address and code shown there.") {
                 OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("Server address (https://…)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = code, onValueChange = { code = it.uppercase() }, label = { Text("Pairing code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(
@@ -205,7 +203,7 @@ private fun SyncScreen(permissionsVersion: Int, pendingPair: Pair<String, String
                 Button(onClick = { onRequestPermissions(reader.permissionsToRequest()) }) { Text(if (dataGranted.isEmpty()) "Allow access" else "Change access") }
                 OutlinedButton(onClick = { openHealthConnectSettings(context) }) { Text("Health Connect settings") }
                 Text(
-                    "Wearing two devices? Set app priority in Health Connect so steps and calories aren't counted twice. Aahara also removes duplicate sleep, workouts and weigh-ins.",
+                    "Wearing two devices? Set app priority in Health Connect so steps and calories aren't counted twice. Ojas also removes duplicate sleep, workouts and weigh-ins.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
