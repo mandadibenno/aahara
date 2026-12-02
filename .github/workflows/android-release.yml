@@ -50,7 +50,8 @@ jobs:
       - name: Check the APK is signed with the release key
         run: |
           apk=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
-          signer=$("$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | grep -m1 "SHA-256 digest" | awk '{print toupper($NF)}' | sed 's/../&:/g; s/:$//')
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          signer=$("$apksigner" verify --print-certs "$apk" | grep -m1 "SHA-256 digest" | awk '{print toupper($NF)}' | sed 's/../&:/g; s/:$//')
           expected=$(python3 -c "import json;print(json.load(open('web/public/.well-known/assetlinks.json'))[0]['target']['sha256_cert_fingerprints'][0])")
           echo "APK signer: $signer"
           if [ "$signer" != "$expected" ]; then echo "::error::APK signature does not match web/public/.well-known/assetlinks.json"; exit 1; fi
