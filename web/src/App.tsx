@@ -14,22 +14,43 @@ import { NotConfigured } from "./pages/NotConfigured.tsx";
 import { Today } from "./pages/Today.tsx";
 
 // Less-used screens load on demand to keep the first load small.
+// The tabs people open most, fetched quietly once the first screen is up, so switching is instant.
+const loadPlan = () => import("./pages/Plan.tsx");
+const loadLog = () => import("./pages/Log.tsx");
+const loadActivity = () => import("./pages/Activity.tsx");
+const loadHealth = () => import("./pages/Health.tsx");
+const loadMe = () => import("./pages/Me.tsx");
+const loadAssistant = () => import("./pages/Assistant.tsx");
+const loadWellness = () => import("./pages/Wellness.tsx");
+const PREFETCH = [loadPlan, loadActivity, loadHealth, loadMe, loadLog, loadAssistant, loadWellness];
+function usePrefetchTabs() {
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    const idle = (cb: () => void) => (typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(cb, { timeout: 4000 }) : setTimeout(cb, 2500));
+    let i = 0;
+    const next = () => { const load = PREFETCH[i++]; if (load) void load().catch(() => {}).then(() => idle(next)); };
+    const t = window.setTimeout(() => idle(next), 1200);
+    return () => { window.clearTimeout(t); i = PREFETCH.length; };
+  }, []);
+}
+
 const Onboarding = lazy(() => import("./pages/Onboarding.tsx").then((m) => ({ default: m.Onboarding })));
-const PlanPage = lazy(() => import("./pages/Plan.tsx").then((m) => ({ default: m.PlanPage })));
+const PlanPage = lazy(() => loadPlan().then((m) => ({ default: m.PlanPage })));
 const Grocery = lazy(() => import("./pages/Grocery.tsx").then((m) => ({ default: m.Grocery })));
-const LogPage = lazy(() => import("./pages/Log.tsx").then((m) => ({ default: m.LogPage })));
+const LogPage = lazy(() => loadLog().then((m) => ({ default: m.LogPage })));
 const Progress = lazy(() => import("./pages/Progress.tsx").then((m) => ({ default: m.Progress })));
-const ActivityPage = lazy(() => import("./pages/Activity.tsx").then((m) => ({ default: m.ActivityPage })));
+const ActivityPage = lazy(() => loadActivity().then((m) => ({ default: m.ActivityPage })));
 const Reports = lazy(() => import("./pages/Reports.tsx").then((m) => ({ default: m.Reports })));
 const ReportDetail = lazy(() => import("./pages/ReportDetail.tsx").then((m) => ({ default: m.ReportDetail })));
-const Assistant = lazy(() => import("./pages/Assistant.tsx").then((m) => ({ default: m.Assistant })));
+const Assistant = lazy(() => loadAssistant().then((m) => ({ default: m.Assistant })));
 const Reminders = lazy(() => import("./pages/Reminders.tsx").then((m) => ({ default: m.Reminders })));
 const Household = lazy(() => import("./pages/Household.tsx").then((m) => ({ default: m.Household })));
 const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ default: m.SettingsPage })));
-const Me = lazy(() => import("./pages/Me.tsx").then((m) => ({ default: m.Me })));
-const Health = lazy(() => import("./pages/Health.tsx").then((m) => ({ default: m.Health })));
+const Me = lazy(() => loadMe().then((m) => ({ default: m.Me })));
+const Health = lazy(() => loadHealth().then((m) => ({ default: m.Health })));
 const Alexa = lazy(() => import("./pages/Alexa.tsx").then((m) => ({ default: m.Alexa })));
-const Wellness = lazy(() => import("./pages/Wellness.tsx").then((m) => ({ default: m.Wellness })));
+const Wellness = lazy(() => loadWellness().then((m) => ({ default: m.Wellness })));
 const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
 
@@ -70,6 +91,7 @@ function SignedIn() {
   const { session } = useAuth();
   const loc = useLocation();
   useRealtime(session?.user.id);
+  usePrefetchTabs();
   const uid = session?.user.id;
   useEffect(() => { if (uid) void resyncPush(uid); }, [uid]);
   if (isLoading) return <div className="main"><Loading /></div>;

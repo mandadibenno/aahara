@@ -18,7 +18,8 @@ const DIET_ALLOWS: Record<DietTag, DietTag[]> = {
 };
 
 function shortName(name: string): string {
-  return name.split(",")[0].replace(/\s*\(.*?\)\s*/g, " ").trim();
+  // Drop bracketed notes first: a comma inside brackets ("Fish (rohu, murrel, seer)") must not cut the name.
+  return name.replace(/\s*\(.*?\)\s*/g, " ").split(",")[0].replace(/\s+/g, " ").trim();
 }
 
 /** Five "which has more…" questions per day, per 100 g, using only foods that fit the person's diet and only clear differences (≥30%). */
@@ -50,3 +51,40 @@ export function quizForDate(date: string, diet: DietTag = "nonveg", n = 5): Quiz
   return out;
 }
 
+
+export interface MatchCard {
+  id: string;
+  /** Which pair this card belongs to: a food and its value share the same pair key. */
+  pair: string;
+  kind: "food" | "value";
+  text: string;
+}
+
+/**
+ * One round of "Protein match": `n` foods from the reference table that fit the person's diet, each with
+ * a clearly different protein value per 100 g (so the round is fair), shuffled into food and value cards.
+ */
+export function matchRound(date: string, diet: DietTag = "nonveg", round = 0, n = 4): { cards: MatchCard[]; foods: { key: string; name: string; protein: number }[] } {
+  const allowed = DIET_ALLOWS[diet];
+  const pool = FOODS.filter((f) => f.unit === "g" && f.kind === "ingredient" && allowed.includes(f.diet) && f.protein_g >= 1 && !/oil|ghee|butter|sugar|salt|spice|masala/i.test(f.name));
+  let seed = hash(`match:${date}:${round}`);
+  const next = () => (seed = Math.imul(seed ^ (seed >>> 13), 3266489909) >>> 0);
+  const picked: typeof pool = [];
+  for (let tries = 0; picked.length < n && tries < 600; tries++) {
+    const f = pool[next() % pool.length];
+    const v = Math.round(f.protein_g);
+    // Rounded values at least 3 g and 25% apart, so no two cards could be confused.
+    if (picked.some((p) => p.key === f.key || Math.abs(Math.round(p.protein_g) - v) < Math.max(3, 0.25 * Math.max(v, Math.round(p.protein_g))))) continue;
+    picked.push(f);
+  }
+  const foods = picked.map((f) => ({ key: f.key, name: shortName(f.name), protein: Math.round(f.protein_g) }));
+  const cards: MatchCard[] = foods.flatMap((f) => [
+    { id: `f-${f.key}`, pair: f.key, kind: "food" as const, text: f.name },
+    { id: `v-${f.key}`, pair: f.key, kind: "value" as const, text: `${f.protein} g` },
+  ]);
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = next() % (i + 1);
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  return { cards, foods };
+}

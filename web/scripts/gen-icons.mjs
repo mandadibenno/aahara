@@ -17,7 +17,7 @@ const MAP = {
   Salad: "BowlFood", Scale: "Gauge", Search: "MagnifyingGlass", Send: "PaperPlaneRight", Settings: "GearSix", Share2: "ShareNetwork",
   ShieldCheck: "ShieldCheck", ShoppingBasket: "Basket", Smartphone: "DeviceMobile", Sparkles: "Sparkle", Sprout: "Plant", Square: "Stop",
   Star: "Star", Stethoscope: "Stethoscope", Sun: "Sun", Trash2: "Trash", Type: "TextT", Upload: "UploadSimple", UserRound: "User",
-  Users: "Users", Utensils: "ForkKnife", Watch: "Watch", Wind: "Wind",
+  Users: "Users", Utensils: "ForkKnife", Watch: "Watch", Wind: "Wind", Puzzle: "PuzzlePiece", Gamepad: "GameController",
 };
 
 const require = createRequire(import.meta.url);

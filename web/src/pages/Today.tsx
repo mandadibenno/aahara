@@ -19,8 +19,9 @@ import { markRitual, useCheckins, useGamification } from "../lib/wellnessData.ts
 import { priorities } from "../lib/priorities.ts";
 import { Alert, Button, Card, Chip, Meter, Ring, Skeleton, useToast } from "../components/ui.tsx";
 
-import { CountUp, Orb, useCelebrate } from "../components/brand.tsx";
-import { RingLegend, RingStack, SkyIcon, WaterBottle, WeekStrip } from "../components/fun.tsx";
+import { CountUp, useCelebrate } from "../components/brand.tsx";
+import { Mascot, PlayRow, RingLegend, RingStack, SkyIcon, WaterBottle, WeekStrip } from "../components/fun.tsx";
+import type { MascotMood } from "../components/fun.tsx";
 import { allClosed, ringStates } from "../lib/rings.ts";
 
 export function useToday(): string {
@@ -48,10 +49,10 @@ const GREETING: Record<DayPart, string> = { morning: "Good morning", midday: "Go
 // What matters most changes through the day; the home screen follows.
 // Morning: sleep, breakfast, water. Midday: meals and progress. Evening: dinner, movement, tomorrow. Night: the day's summary and rest.
 const ORDER: Record<DayPart, string[]> = {
-  morning: ["rings", "body", "next", "water", "energy", "reminders", "weight", "reports"],
-  midday: ["rings", "energy", "next", "water", "body", "reminders", "reports"],
-  evening: ["rings", "energy", "next", "body", "tomorrow", "water", "reports"],
-  night: ["rings", "energy", "tomorrow", "body", "rituals", "reports"],
+  morning: ["rings", "body", "next", "water", "energy", "reminders", "play", "weight", "reports"],
+  midday: ["rings", "energy", "next", "water", "play", "body", "reminders", "reports"],
+  evening: ["rings", "energy", "next", "play", "body", "tomorrow", "water", "reports"],
+  night: ["rings", "energy", "tomorrow", "body", "rituals", "play", "reports"],
 };
 
 export function Today() {
@@ -119,6 +120,15 @@ export function Today() {
     { key: "steps", label: "Steps", value: steps ?? NaN, max: profile?.steps_target, color: "var(--c-move)", unit: "" },
   ]);
   const closedAll = allClosed(rings);
+  const avgProgress = rings.length ? rings.reduce((n, r) => n + r.progress, 0) / rings.length : 0;
+  const mood: MascotMood = closedAll ? "cheer" : part === "night" ? "sleepy" : avgProgress >= 0.5 ? "happy" : "calm";
+  const ringNum = (n: number, d = 0) => n.toLocaleString("en-IN", { maximumFractionDigits: d, minimumFractionDigits: d });
+  const mascotLines = [
+    ...(closedAll ? ["All your rings are closed today. Brilliant!"] : []),
+    ...rings.map((r) => (r.closed ? `${r.label} ring closed ✓` : `${r.label}: ${ringNum(r.value, r.digits)} of ${ringNum(r.max, r.digits)}${r.unit ? ` ${r.unit}` : ""}`)),
+    ...(game && streakDays > 0 ? [`${streakDays}-day streak. Keep it going!`] : []),
+  ];
+  if (!mascotLines.length) mascotLines.push("Hi, I'm Ojas! Log a meal and I'll keep score.");
 
   // Closing every ring is worth a party, once a day (only when fun features are on).
   useEffect(() => {
@@ -260,6 +270,12 @@ export function Today() {
           </div>
         </div>
       </Card>
+    ),
+    play: (
+      <section key="play" className="stack" style={{ ["--gap" as string]: "10px" }}>
+        <h2 className="group-title">Play</h2>
+        <PlayRow played={todayChecks} />
+      </section>
     ),
     rituals: (() => {
       const habits = habitsForDate(today);
@@ -406,7 +422,7 @@ export function Today() {
 
       <section className="card stack brief-hero" aria-label="Your briefing from Ojas">
         <div className="agent-card">
-          <Orb size={44} />
+          <Mascot size={56} mood={mood} lines={mascotLines} />
           <div className="stack grow" style={{ ["--gap" as string]: "6px" }}>
             <span className="row xs muted" style={{ ["--gap" as string]: "6px" }}><strong style={{ color: "var(--text)" }}>Ojas</strong> · your {part === "morning" ? "morning briefing" : part === "midday" ? "midday check-in" : "evening wrap-up"}</span>
             {brief.map((l) => <p key={l} className="says">{l}</p>)}

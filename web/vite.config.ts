@@ -53,7 +53,23 @@ export default defineConfig(({ mode, command }) => {
     }),
   ],
   server: { port: 5173 },
-  build: { sourcemap: true, chunkSizeWarningLimit: 900 },
+  build: {
+    sourcemap: true,
+    chunkSizeWarningLimit: 900,
+    // Libraries rarely change: keeping them in their own chunks means an app update only
+    // re-downloads the small app chunk, and the phone keeps React and Supabase cached.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/, priority: 20 },
+            { name: "supabase", test: /node_modules[\\/](@supabase|iceberg-js|tslib)[\\/]/, priority: 20 },
+            { name: "query", test: /node_modules[\\/]@tanstack[\\/]/, priority: 20 },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],

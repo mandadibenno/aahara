@@ -93,3 +93,5 @@ export const Users = make("Users");
 export const Utensils = make("Utensils");
 export const Watch = make("Watch");
 export const Wind = make("Wind");
+export const Puzzle = make("Puzzle");
+export const Gamepad = make("Gamepad");

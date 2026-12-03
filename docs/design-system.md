@@ -16,7 +16,12 @@
 >   - **Water and time of day:** a bottle that fills with a moving wave, and a sun (day) or moon (night) beside the date.
 >   - **Confetti:** fires when you reach the water goal, or close all rings (once a day). Only when fun features are on.
 >   - **Gold shine:** gold buttons catch a light sweep every few seconds.
+>   - **Mascot:** the Ojas orb on Today has a face (`Mascot` in `fun.tsx`). It blinks, glances toward your finger, and its mood comes from your day: calm, happy (rings past halfway), cheering (all closed) or sleepy at night. Tap it and it hops and says one true line about today (ring numbers, streak).
+>   - **Play row:** three animated tiles on Today (Breathe, Food quiz, Protein match) open the activity straight away (`/move/mind?play=…`) and show a tick once played today.
+>   - **Protein match:** a timed pairs game: four foods from the food table, each with clearly different protein per 100 g. Cards deal in, a correct pair glows and fades, and a wrong pair shakes. Your best time is kept on the phone; playing counts towards the streak.
 >   - Everything respects `prefers-reduced-motion`.
+>
+> **Speed:** React, Supabase and TanStack Query are split into their own long-cached chunks (the app chunk fell from 660 kB to about 155 kB), and the main tabs are fetched quietly once Today is showing, so switching tabs is instant (skipped when the phone is in data saver). Looping animations only move or scale things; no filters or shadows are animated.
 >
 > Tokens are at the top of `web/src/styles.css`; the "Dark luxe layer" is at the end. Earlier looks (glass and colour; black, white and red; forest and turmeric) are described below for history only.
 

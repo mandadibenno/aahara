@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FOOD_INDEX } from "@core/foods-data.ts";
 import { dayPart, earnedBadges, garden, habitsForDate, streak } from "./wellness.ts";
-import { quizForDate } from "./quiz.ts";
+import { matchRound, quizForDate } from "./quiz.ts";
 
 describe("daily habits", () => {
   it("picks three different habits, the same for everyone on a date", () => {
@@ -64,8 +64,36 @@ describe("food quiz", () => {
   });
 });
 
+describe("protein match", () => {
+  it("deals four foods with real, clearly different protein values as eight cards", () => {
+    const { cards, foods } = matchRound("2026-12-03", "veg");
+    expect(foods).toHaveLength(4);
+    expect(cards).toHaveLength(8);
+    for (const f of foods) {
+      const food = FOOD_INDEX.get(f.key);
+      expect(["vegan", "veg"]).toContain(food?.diet);
+      expect(f.protein).toBe(Math.round(food?.protein_g ?? -1));
+      expect(cards.filter((c) => c.pair === f.key).map((c) => c.kind).sort()).toEqual(["food", "value"]);
+    }
+    const values = foods.map((f) => f.protein).sort((a, b) => a - b);
+    for (let i = 1; i < values.length; i++) expect(values[i] - values[i - 1]).toBeGreaterThanOrEqual(3);
+  });
+  it("deals a new round each time you play again, the same for a given date and round", () => {
+    expect(matchRound("2026-12-03", "nonveg", 1)).toEqual(matchRound("2026-12-03", "nonveg", 1));
+    expect(matchRound("2026-12-03", "nonveg", 1).foods).not.toEqual(matchRound("2026-12-03", "nonveg", 2).foods);
+  });
+});
+
 describe("day parts", () => {
   it("maps hours to parts of the day", () => {
     expect([6, 12, 19, 23, 2].map(dayPart)).toEqual(["morning", "midday", "evening", "night", "night"]);
+  });
+});
+
+describe("food names in games", () => {
+  it("never cuts a name inside brackets", () => {
+    for (let r = 0; r < 30; r++) {
+      for (const c of matchRound("2026-12-03", "nonveg", r).cards) expect(c.text).not.toMatch(/[()]/);
+    }
   });
 });

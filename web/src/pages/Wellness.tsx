@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Apple, Award, Check, ChefHat, Droplets, Egg, Flame, Footprints, GlassWater, Lightbulb, Moon, PersonStanding, Salad, Sprout, Sun, Utensils, Wind,
+  Apple, Award, Check, ChefHat, Droplets, Egg, Flame, Footprints, GlassWater, Lightbulb, Moon, PersonStanding, Puzzle, Salad, Sprout, Sun, Utensils, Wind,
 } from "../components/icons.tsx";
 import type { LucideIcon } from "../components/icons.tsx";
 import { addDays } from "@core/time.ts";
@@ -13,8 +13,8 @@ import {
   BADGES, earnedBadges, garden, habitsForDate, streak,
 } from "../lib/wellness.ts";
 import type { GardenState, HabitDef } from "../lib/wellness.ts";
-import { quizForDate } from "../lib/quiz.ts";
-import type { QuizQuestion } from "../lib/quiz.ts";
+import { matchRound, quizForDate } from "../lib/quiz.ts";
+import type { MatchCard, QuizQuestion } from "../lib/quiz.ts";
 import { markRitual, useAchievements, useCheckins, useCoupleChallenges, useGamification, useMindfulCount, usePartner, useToggleCheckin } from "../lib/wellnessData.ts";
 import { useToday } from "./Today.tsx";
 import { Button, Card, Segmented, Sheet, useToast } from "../components/ui.tsx";
@@ -29,6 +29,7 @@ const RITUAL_INFO: Record<string, { title: string; icon: LucideIcon; color: stri
   logged_meals: { title: "Meals logged", icon: Utensils, color: "var(--c-energy)" },
   breathing: { title: "Breathing session", icon: Wind, color: "var(--c-mind)" },
   quiz: { title: "Food quiz played", icon: Lightbulb, color: "var(--accent)" },
+  match: { title: "Protein match played", icon: Puzzle, color: "var(--c-move)" },
 };
 
 /** Records newly earned badges and celebrates each one once. */
@@ -117,8 +118,16 @@ export function Wellness() {
   const checkins = useCheckins(addDays(today, -365));
   const achievements = useAchievements();
   const toggle = useToggleCheckin();
-  const [breathing, setBreathing] = useState(false);
-  const [quiz, setQuiz] = useState(false);
+  // Today's "Play" cards link here with ?play=breathe|quiz|match to open that activity straight away.
+  const [params, setParams] = useSearchParams();
+  const play = params.get("play");
+  const [breathing, setBreathingState] = useState(play === "breathe");
+  const [quiz, setQuizState] = useState(play === "quiz");
+  const [match, setMatchState] = useState(play === "match");
+  const clearPlay = () => { if (play) setParams({}, { replace: true }); };
+  const setBreathing = (v: boolean) => { setBreathingState(v); if (!v) clearPlay(); };
+  const setQuiz = (v: boolean) => { setQuizState(v); if (!v) clearPlay(); };
+  const setMatch = (v: boolean) => { setMatchState(v); if (!v) clearPlay(); };
   const [busy, setBusy] = useState<string | null>(null);
   useBadgeSync(today);
 
@@ -210,6 +219,11 @@ export function Wellness() {
             <span className="bold">Food quiz</span>
             <span className="small muted">Five quick questions from real nutrition data.</span>
           </button>
+          <button type="button" className="card pressable stack" style={{ ["--c" as string]: "var(--c-move)", textAlign: "left", cursor: "pointer" }} onClick={() => setMatch(true)}>
+            <span className="tile-icon lg"><Puzzle size={22} aria-hidden /></span>
+            <span className="bold">Protein match</span>
+            <span className="small muted">Race the clock: pair foods with their protein.</span>
+          </button>
         </div>
       </section>
 
@@ -239,6 +253,11 @@ export function Wellness() {
         await markRitual(uid, "quiz", today);
         void checkins.refetch();
         if (game) celebrate({ title: `${score} of 5`, body: score >= 4 ? "Sharp! You know your food." : "Every question teaches something. Try again tomorrow.", icon: <Lightbulb size={64} color="var(--accent)" /> });
+      }} />
+      <MatchSheet open={match} onClose={() => setMatch(false)} date={today} diet={(profile?.diet_type as DietTag) ?? "nonveg"} onDone={async (seconds, _misses, best) => {
+        await markRitual(uid, "match", today);
+        void checkins.refetch();
+        if (game && best) celebrate({ title: "New best time!", body: `All four pairs in ${seconds.toFixed(1)} seconds.`, icon: <Puzzle size={64} color="var(--c-move)" /> });
       }} />
     </div>
   );
@@ -358,6 +377,99 @@ function QuizSheet({ open, onClose, date, diet, onDone }: { open: boolean; onClo
               <Button block onClick={next}>{i + 1 >= questions.length ? "See score" : "Next"}</Button>
             </>
           )}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+const MATCH_BEST = "ojas-match-best";
+/** Wall-clock time for the game timer (only read in event handlers and effects). */
+const nowMs = () => Date.now();
+
+function MatchSheet({ open, onClose, date, diet, onDone }: { open: boolean; onClose: () => void; date: string; diet: DietTag; onDone: (seconds: number, misses: number, best: boolean) => Promise<void> }) {
+  const [round, setRound] = useState(0);
+  const { cards, foods } = useMemo(() => matchRound(date, diet, round), [date, diet, round]);
+  const [sel, setSel] = useState<MatchCard | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [misses, setMisses] = useState(0);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [result, setResult] = useState<{ seconds: number; best: boolean } | null>(null);
+  const [best, setBest] = useState<number | null>(() => Number(localStorage.getItem(MATCH_BEST)) || null);
+
+  useEffect(() => {
+    if (startedAt == null || result) return;
+    const t = window.setInterval(() => setElapsed((nowMs() - startedAt) / 1000), 100);
+    return () => window.clearInterval(t);
+  }, [startedAt, result]);
+
+  function reset(nextRound: number) {
+    setRound(nextRound); setSel(null); setDone(new Set()); setWrong([]); setMisses(0); setStartedAt(null); setElapsed(0); setResult(null);
+  }
+  function close() { reset(0); onClose(); }
+
+  function tap(c: MatchCard) {
+    if (done.has(c.pair) || wrong.length) return;
+    if (startedAt == null) setStartedAt(nowMs());
+    if (!sel) { setSel(c); return; }
+    if (sel.id === c.id) { setSel(null); return; }
+    if (sel.kind === c.kind) { setSel(c); return; }
+    if (sel.pair === c.pair) {
+      navigator.vibrate?.(12);
+      const nextDone = new Set(done).add(c.pair);
+      setDone(nextDone);
+      setSel(null);
+      if (nextDone.size === foods.length) {
+        const seconds = Math.round(((nowMs() - (startedAt ?? nowMs())) / 1000) * 10) / 10;
+        const isBest = best == null || seconds < best;
+        if (isBest) { localStorage.setItem(MATCH_BEST, String(seconds)); setBest(seconds); }
+        setElapsed(seconds);
+        setResult({ seconds, best: isBest });
+        void onDone(seconds, misses, isBest);
+      }
+    } else {
+      navigator.vibrate?.([8, 30, 8]);
+      setMisses((m) => m + 1);
+      setWrong([sel.id, c.id]);
+      setSel(null);
+      window.setTimeout(() => setWrong([]), 520);
+    }
+  }
+
+  return (
+    <Sheet open={open} onClose={close} title="Protein match">
+      {result ? (
+        <div className="stack center match-result">
+          <span className="match-trophy" aria-hidden><Award size={44} /></span>
+          <p className="display tnum" style={{ fontSize: "2.6rem", margin: 0 }}>{result.seconds.toFixed(1)} s</p>
+          <p className="muted" style={{ margin: 0 }}>{result.best ? "New personal best!" : `Best ${best?.toFixed(1)} s`} · {misses} {misses === 1 ? "miss" : "misses"}</p>
+          <ul className="match-recap small">
+            {foods.map((f) => <li key={f.key}><span>{f.name}</span><span className="tnum bold">{f.protein} g</span></li>)}
+          </ul>
+          <p className="xs muted">Protein per 100 g as listed in the food table (IFCT 2017 / USDA, approximate).</p>
+          <div className="row" style={{ justifyContent: "center" }}>
+            <Button variant="ghost" onClick={close}>Done</Button>
+            <Button onClick={() => reset(round + 1)}>Play again</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="row between small muted">
+            <span>Tap a food, then its protein per 100 g.</span>
+            <span className="tnum bold" style={{ color: "var(--accent)" }}>{elapsed.toFixed(1)} s</span>
+          </div>
+          <div className="match-grid" key={round}>
+            {cards.map((c, i) => (
+              <button key={c.id} type="button" style={{ animationDelay: `${i * 45}ms` }}
+                className={`match-card ${c.kind}${sel?.id === c.id ? " sel" : ""}${done.has(c.pair) ? " done" : ""}${wrong.includes(c.id) ? " wrong" : ""}`}
+                onClick={() => tap(c)} disabled={done.has(c.pair)} aria-pressed={sel?.id === c.id}>
+                {c.text}
+              </button>
+            ))}
+          </div>
+          <p className="xs muted center" role="status">{done.size} of {foods.length} matched{misses ? ` · ${misses} ${misses === 1 ? "miss" : "misses"}` : ""}{best != null ? ` · best ${best.toFixed(1)} s` : ""}</p>
         </div>
       )}
     </Sheet>
