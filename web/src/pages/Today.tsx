@@ -373,7 +373,7 @@ export function Today() {
         </div>
       </header>
 
-      <section className="card stack" aria-label="Your briefing from Ojas">
+      <section className="card stack brief-hero" aria-label="Your briefing from Ojas">
         <div className="agent-card">
           <Orb size={44} />
           <div className="stack grow" style={{ ["--gap" as string]: "6px" }}>

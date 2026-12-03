@@ -149,12 +149,19 @@ export function Ring({ value, max, size = 132, stroke = 12, children, label, col
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const pct = max > 0 ? Math.min(1, value / max) : 0;
+  const gid = `rg${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <div className="ring-wrap" style={{ width: size, height: size, ...(color ? { ["--c" as string]: color } : {}) }} role="img" aria-label={label}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }}>
+        <defs>
+          <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" className="ring-stop-a" />
+            <stop offset="1" className="ring-stop-b" />
+          </linearGradient>
+        </defs>
         <circle className="ring-track" cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} />
         <circle className={`ring-value ${value > max * 1.05 ? "over" : ""}`} cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke}
-          strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
+          stroke={`url(#${gid})`} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
       </svg>
       <div className="ring-label">{children}</div>
     </div>

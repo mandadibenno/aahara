@@ -49,7 +49,7 @@ export function Me() {
       </header>
 
       <Group title="You and your people" rows={[
-        { to: "/me/settings#profile", label: "Profile and goals", sub: "Your details and goals", icon: UserRound, color: "var(--primary)" },
+        { to: "/me/settings#profile", label: "Profile and goals", sub: "Your details and goals", icon: UserRound, color: "var(--sun)" },
         { to: "/me/family", label: "Family and sharing", sub: "Who can see what, always your choice", icon: Users, color: "var(--c-heart)" },
         { to: "/me/reminders", label: "Reminders", sub: "Meals, water, medicines, routines", icon: Bell, color: "var(--accent)" },
       ]} />

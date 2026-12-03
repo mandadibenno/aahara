@@ -7,6 +7,14 @@
 > - **Icons:** Phosphor duotone (two-tone). `npm run gen:icons -w web` generates them into `web/src/components/icon-shapes.ts`, so only the one weight we draw is bundled. To add an icon, add it to the map in `web/scripts/gen-icons.mjs`, regenerate, and export it from `components/icons.tsx`.
 > - **Logo:** a black glass tile with a violet→pink→sun ring and a white spark. The Ojas orb is a glossy gradient ball with the same spark. `npm run icons -w web` regenerates the app icons from `public/favicon.svg` and `public/logo-fullbleed.svg`.
 > - **Fun:** springy presses, staggered card entrances, glowing priority dots, colour confetti.
+> - **Premium layer (2026-12-03, "advanced, premium" request):**
+>   - Jewel-tone palette: iris `#6d5dfc`, rose `#f2577f`, coral `#ff6a55`, amber `#f5a524`, emerald `#12b886`, azure `#3d8bfd`.
+>   - Glass cards get a 1px light-catching gradient rim, and a faint film grain sits over the colour field.
+>   - Blur is applied once only: nothing blurred sits inside another blurred surface, which also keeps scrolling smooth.
+>   - Each key screen has one dark "signature" card (deep ink with a moving aurora). Today's Ojas briefing is the first; add `.brief-hero` to a card to use it.
+>   - Icon chips are solid gradient "jewels" with white glyphs.
+>   - Rings and meters use gradient fills with a soft glow.
+>   - Primary buttons have a lit top edge, and the mobile tab dock shows the active place as a tinted pill.
 > - **Fallbacks:** solid surfaces when `backdrop-filter` is unsupported or `prefers-reduced-transparency` is set; nothing drifts under `prefers-reduced-motion`.
 > - **Type:** the system font (SF Pro on Apple devices; Apple's licence doesn't allow bundling it), with Inter as the bundled fallback.
 >
