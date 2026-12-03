@@ -8,6 +8,7 @@ import { applyTransition, ensureDefaultRules, hubFor, loadPerson } from "../_sha
 import { answer } from "../_shared/answers.ts";
 import { speakerSafe } from "../_shared/core/automation.ts";
 import { lookBlocked, lookHome } from "../_shared/vision.ts";
+import { CLOUD_VOICE, deliverCloud, refreshCloudSpeakers } from "../_shared/voice.ts";
 
 const isJwt = (t: string) => t.split(".").length === 3;
 
@@ -94,7 +95,17 @@ serve(async (req) => {
         hub_id: hub.id, user_id: user.id, text, source: "Test", priority: "high", dedupe_key: `test:${crypto.randomUUID()}`,
       }).select("id").single();
       if (error) throw error;
+      if (hub.alexa_provider === CLOUD_VOICE) {
+        await deliverCloud(a, [hub.id]);
+        const { data: r } = await a.from("announcements").select("status, reason").eq("id", data.id).single();
+        return json(req, { queued: data.id, cloud: true, status: r?.status, reason: r?.reason });
+      }
       return json(req, { queued: data.id, hub_online: hub.last_seen_at ? Date.now() - Date.parse(hub.last_seen_at) < 3 * 60_000 : false });
+    }
+    case "cloud_speakers": {
+      const hub = await hubFor(a, user.id);
+      if (!hub) throw new HttpError(409, "No home set up yet.");
+      return json(req, await refreshCloudSpeakers(a, hub.id));
     }
     case "look_home": {
       await requireConsent(a, user.id, ["camera_vision", "ai_processing"]);

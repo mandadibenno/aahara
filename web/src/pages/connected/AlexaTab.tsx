@@ -38,6 +38,17 @@ function Speaking({ hub }: { hub: Hub }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const speakers = (devices.data ?? []).filter((d) => d.kind === "speaker");
+  const cloud = hub.alexa_provider === "voicemonkey_cloud";
+  const [finding, setFinding] = useState(false);
+
+  async function findEchos() {
+    setFinding(true);
+    try {
+      const r = await contextCall<{ found: number; error?: string }>("cloud_speakers", {});
+      toast(r.error ?? (r.found ? `Found ${r.found} Echo${r.found === 1 ? "" : "s"}. Switch on the ones that should speak.` : "No Echo found on your Voice Monkey account."));
+      void qc.invalidateQueries({ queryKey: ["hub_devices"] });
+    } catch (e) { toast((e as Error).message); } finally { setFinding(false); }
+  }
 
   async function provider(alexa_provider: Hub["alexa_provider"]) {
     await supabase.from("hubs").update({ alexa_provider }).eq("id", hub.id);
@@ -46,8 +57,8 @@ function Speaking({ hub }: { hub: Hub }) {
   async function test() {
     setBusy(true);
     try {
-      const r = await contextCall<{ hub_online: boolean }>("test_announcement", text.trim() ? { text } : {});
-      toast(r.hub_online ? "Sent to the hub. Listen for your Echo." : "Queued, but the hub looks offline.");
+      const r = await contextCall<{ hub_online?: boolean; cloud?: boolean; status?: string; reason?: string }>("test_announcement", text.trim() ? { text } : {});
+      toast(r.cloud ? (r.status === "sent" ? "Sent. Listen for your Echo." : `Not spoken: ${r.reason ?? "please try again"}`) : r.hub_online ? "Sent to the hub. Listen for your Echo." : "Queued, but the hub looks offline.");
       setText("");
       setTimeout(() => void qc.invalidateQueries({ queryKey: ["announcements"] }), 12_000);
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
@@ -57,14 +68,15 @@ function Speaking({ hub }: { hub: Hub }) {
     <>
       <Card title="How Alexa speaks">
         <div className="stack">
-          <Segmented label="Voice route" value={hub.alexa_provider} onChange={provider} options={[{ value: "none", label: "Off" }, { value: "voicemonkey", label: "Voice Monkey" }, { value: "alexa_media", label: "Home Assistant" }]} />
-          <p className="xs muted">Amazon's official tools can't start speaking on their own, so the hub uses Voice Monkey or Home Assistant's Alexa Media Player. Health details are never spoken.</p>
+          <Segmented label="Voice route" value={hub.alexa_provider} onChange={provider} options={[{ value: "none", label: "Off" }, { value: "voicemonkey_cloud", label: "Voice Monkey (no laptop)" }, { value: "voicemonkey", label: "Voice Monkey via hub" }, { value: "alexa_media", label: "Home Assistant" }]} />
+          <p className="xs muted">Amazon's official tools can't start speaking on their own, so Ojas uses Voice Monkey. "No laptop" sends messages from Ojas's server straight to Voice Monkey, so nothing needs to run at home. Health details are never spoken.</p>
         </div>
       </Card>
 
       {hub.alexa_provider !== "none" && (
         <Card title="Echo devices">
           {speakers.length === 0 ? (
+            cloud ? <Empty illo="chat" title="No Echo added yet">Tap "Find my Echo devices" to load the Echos on your Voice Monkey account.</Empty> :
             <Empty illo="chat" title={hubOnline(hub) ? "No Echo found yet" : "Hub offline"}>{hub.alexa_provider === "voicemonkey" ? "Add your Voice Monkey token and devices to the hub's .env." : "Sign in to Amazon in Home Assistant's Alexa Media Player, and add a Home Assistant token to the hub's .env."}</Empty>
           ) : (
             <div className="stack" style={{ ["--gap" as string]: "var(--s-2)" }}>
@@ -74,6 +86,7 @@ function Speaking({ hub }: { hub: Hub }) {
               ))}
             </div>
           )}
+          {cloud && <div style={{ marginTop: "var(--s-3)" }}><Button variant="secondary" loading={finding} onClick={() => void findEchos()}>Find my Echo devices</Button></div>}
           {speakers.some((s) => s.enabled) && (
             <form className="row nowrap" style={{ marginTop: "var(--s-4)" }} onSubmit={(e) => { e.preventDefault(); void test(); }}>
               <input className="input" value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="Test message (optional)" aria-label="Test message" />

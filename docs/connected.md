@@ -80,7 +80,17 @@ Frigate needs a local video stream (RTSP, H.264 or H.265). Add cameras on the la
 ## 3. Alexa
 
 ### Proactive announcements (no "Alexa" needed)
-Amazon's official APIs can't make an Echo speak on its own, so the hub uses one of these:
+Amazon's official APIs can't make an Echo speak on its own, so Ojas uses Voice Monkey.
+
+**Without the laptop (recommended): Voice Monkey (no laptop).** Ojas's server sends each message straight to Voice Monkey, so nothing has to run at home. Daily updates, reminders and the phone-based welcome home all work this way.
+1. Create an account at voicemonkey.io, link your Amazon account, and create one Voice Monkey Speaker per Echo.
+2. Copy your Voice Monkey API token and store it as a server secret yourself (it never goes into the app or GitHub):
+   `npx supabase secrets set VOICEMONKEY_TOKEN=<your token>`
+3. In Ojas → Connected → Alexa, choose **Voice Monkey (no laptop)**, tap **Find my Echo devices**, switch on your Echos, and send a test message.
+
+Camera greetings need the home hub, so with no laptop the welcome home comes from the Android app's arrival at your Home place (Places).
+
+**With the home hub**, one of these:
 
 - **Voice Monkey** (recommended, free tier):
   1. Create an account at voicemonkey.io and link your Amazon account.

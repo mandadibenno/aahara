@@ -10,7 +10,7 @@ export interface Place { id: string; name: string; kind: PlaceKind; lat: number;
 export interface Visit { id: string; place_id: string; arrived_at: string; departed_at: string | null; source: string; corrected: boolean; note: string | null; places?: { name: string; kind: PlaceKind } | null }
 export interface UserContext { user_id: string; mode: "none" | "home" | "office" | "gym" | "away"; mode_since: string | null; place_id: string | null; location_paused: boolean; announcements_paused: boolean; office_focus: boolean; voice_language: "en" | "hi"; cooldown_minutes: number }
 export interface Hub {
-  id: string; owner_id: string; name: string; local_url: string | null; alexa_provider: "none" | "alexa_media" | "voicemonkey";
+  id: string; owner_id: string; name: string; local_url: string | null; alexa_provider: "none" | "alexa_media" | "voicemonkey" | "voicemonkey_cloud";
   recording_paused: boolean; vision_paused: boolean; announcements_paused: boolean; record_mode: "continuous" | "events" | "off";
   retain_days: number; record_quality: "main" | "sub"; quiet_start: string; quiet_end: string; last_seen_at: string | null; version: string | null;
   face_recognition: boolean; scene_ai: boolean;

@@ -9,6 +9,7 @@ import { addDays, localDate, localTime, minutesOfDay, weekdayOf } from "./core/t
 import { timeBetween } from "./core/automation.ts";
 import { currentPlan } from "./plans.ts";
 import type { Admin } from "./supabase.ts";
+import { speakNowIfCloud } from "./voice.ts";
 
 /** How long Alexa may still collect an update after its time (a late update is dropped, not played hours later). */
 const COLLECT_MINUTES = 20;
@@ -70,7 +71,7 @@ export async function briefingTick(a: Admin, now = new Date()): Promise<{ queued
   const out = { queued: 0, skipped: 0, waiting: 0 };
   const { data: hubs } = await a.from("hubs")
     .select("id, owner_id, household_id, alexa_provider, announcements_paused, quiet_start, quiet_end, brief_morning_enabled, brief_morning_at, brief_evening_enabled, brief_evening_at")
-    .neq("alexa_provider", "none").not("token_hash", "is", null)
+    .neq("alexa_provider", "none").or("token_hash.not.is.null,alexa_provider.eq.voicemonkey_cloud")
     .or("brief_morning_enabled.eq.true,brief_evening_enabled.eq.true");
   for (const hub of (hubs ?? []) as HubRow[]) {
     const { data: prof } = await a.from("profiles").select("timezone").eq("id", hub.owner_id).maybeSingle();
@@ -101,7 +102,7 @@ export async function briefingTick(a: Admin, now = new Date()): Promise<{ queued
         hub_id: hub.id, user_id: hub.owner_id, text, source, dedupe_key: key, priority: "normal",
         expires_at: new Date(now.getTime() + COLLECT_MINUTES * 60_000).toISOString(),
       });
-      if (!error) out.queued++;
+      if (!error) { out.queued++; await speakNowIfCloud(a, hub); }
       else if (!/duplicate/i.test(error.message)) console.error("briefing insert failed", error.message);
     }
   }

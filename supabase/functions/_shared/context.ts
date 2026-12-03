@@ -10,6 +10,7 @@ import { localDate, localTime, zonedToUtc } from "./core/time.ts";
 import { structured } from "./ai.ts";
 import { notify } from "./push.ts";
 import { hasConsent } from "./supabase.ts";
+import { speakNowIfCloud } from "./voice.ts";
 import type { Admin } from "./supabase.ts";
 
 const LATE_MS = 20 * 60_000; // events that arrive later than this update history but stay silent
@@ -47,7 +48,7 @@ export async function loadPerson(a: Admin, userId: string): Promise<Person> {
 /** The hub that speaks for this person: their own, or one shared with their household. */
 export async function hubFor(a: Admin, userId: string) {
   const { data: m } = await a.from("household_members").select("household_id").eq("user_id", userId).maybeSingle();
-  const q = a.from("hubs").select("*").not("token_hash", "is", null);
+  const q = a.from("hubs").select("*").or("token_hash.not.is.null,alexa_provider.eq.voicemonkey_cloud");
   const { data } = m?.household_id
     ? await q.or(`owner_id.eq.${userId},household_id.eq.${m.household_id}`).limit(1).maybeSingle()
     : await q.eq("owner_id", userId).limit(1).maybeSingle();
@@ -232,6 +233,7 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
       await record("failed", err instanceof Error ? err.message.slice(0, 280) : "error", { actions: done });
     }
   }
+  if (ran && matching.some((r) => r.actions.some((x: Action) => x.type === "announce"))) await speakNowIfCloud(a, hub);
   return { mode: p.mode, ran };
 }
 

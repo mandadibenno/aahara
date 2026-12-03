@@ -8,6 +8,7 @@ import type { Admin } from "../_shared/supabase.ts";
 import { handleEvent } from "../_shared/context.ts";
 import { isArrival } from "../_shared/core/automation.ts";
 import { describeSnapshot } from "../_shared/scene.ts";
+import { claimAnnouncements, CLOUD_VOICE, speakNowIfCloud } from "../_shared/voice.ts";
 
 interface Body {
   id?: string;
@@ -37,20 +38,6 @@ async function members(a: Admin, hub: Hub): Promise<string[]> {
   if (!hub.household_id) return [hub.owner_id];
   const { data } = await a.from("household_members").select("user_id").eq("household_id", hub.household_id);
   return [...new Set([hub.owner_id, ...(data ?? []).map((m) => m.user_id)])];
-}
-
-/** Hand out queued announcements. Claimed atomically: only rows this call moves from "queued" are
- *  returned, so two overlapping claims (or a restarted hub) can never get the same one twice. */
-async function claimAnnouncements(a: Admin, hub: Hub) {
-  const { data: queued } = await a.from("announcements").select("id, text, lang, priority, speaker_ids").eq("hub_id", hub.id).eq("status", "queued")
-    .gt("expires_at", new Date().toISOString()).order("created_at").limit(5);
-  if (!queued?.length) return [];
-  if (hub.announcements_paused) {
-    await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", queued.map((q) => q.id)).eq("status", "queued");
-    return [];
-  }
-  const { data: got } = await a.from("announcements").update({ status: "sending" }).in("id", queued.map((q) => q.id)).eq("status", "queued").select("id");
-  return queued.filter((q) => (got ?? []).some((g) => g.id === q.id));
 }
 
 /** Household members who opted in to face recognition, with the first name used in Frigate's face library. */
@@ -175,7 +162,7 @@ serve(async (req) => {
       // Hand out queued announcements and vision requests (look now, home-camera workouts).
       const now = new Date().toISOString();
       const [announcements, { data: vq }, { data: stops }] = await Promise.all([
-        claimAnnouncements(a, h),
+        h.alexa_provider === CLOUD_VOICE ? Promise.resolve([]) : claimAnnouncements(a, h),
         a.from("vision_requests").select("id, kind, camera, params").eq("hub_id", h.id).eq("status", "queued").gt("created_at", new Date(Date.now() - 2 * 60_000).toISOString()).order("created_at").limit(3),
         a.from("vision_requests").select("id").eq("hub_id", h.id).eq("status", "running").eq("stop_requested", true),
       ]);
@@ -240,7 +227,8 @@ serve(async (req) => {
       }
       // Hand the greeting straight back so the hub speaks now, instead of on its next collection.
       // Only for hubs that ask (older hubs would never speak a message claimed here).
-      const announcements = arrival && body.speak_now === true ? await claimAnnouncements(a, h) : [];
+      if (arrival) await speakNowIfCloud(a, h);
+      const announcements = arrival && body.speak_now === true && h.alexa_provider !== CLOUD_VOICE ? await claimAnnouncements(a, h) : [];
       // Timings let the hub log where a slow greeting spent its time.
       return json(req, { people: r.people, description: r.description, arrival, announcements, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
     }
