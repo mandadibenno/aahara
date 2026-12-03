@@ -359,7 +359,17 @@ async function announceRun() {
   if (!settings) return;
   const { announcements, vision, stop } = await cloud("claim");
   if (vision?.length || stop?.length) await handleVision(vision, stop);
-  if (!announcements?.length) return;
+  if (announcements?.length) await speakAll(announcements);
+}
+
+let speaking = Promise.resolve();
+/** Speak claimed announcements one after another (a greeting can arrive while a collection is speaking). */
+function speakAll(announcements) {
+  const run = speaking.then(() => speakList(announcements));
+  speaking = run.catch(() => {});
+  return run;
+}
+async function speakList(announcements) {
   const results = [];
   for (const a of announcements) {
     const speakers = settings.speakers.filter((s) => !a.speaker_ids?.length || a.speaker_ids.includes(s.id));
@@ -378,6 +388,7 @@ async function announceRun() {
 // ---------- Motion -> Gemini presence check ----------
 const pending = []; // kept for compatibility with flushEvents (no local events any more)
 const lastCheck = new Map(); // camera -> { at, people }
+const motionOn = new Map(); // camera -> is Frigate reporting movement right now
 let daily = { day: "", count: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -399,15 +410,24 @@ async function presenceCheck(camera, trigger = { source: "poll", motionAt: Date.
     const snap = await fetch(`${FRIGATE}/api/${camera}/latest.jpg?height=480`, { signal: AbortSignal.timeout(15_000) });
     if (!snap.ok) throw new Error(`snapshot ${snap.status}`);
     const image_b64 = Buffer.from(await snap.arrayBuffer()).toString("base64");
-    const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString() });
+    const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString(), speak_now: true });
     const people = r.people ?? 0;
     lastCheck.set(camera, { at: Date.now(), people, empties: people ? 0 : (prev?.empties ?? 0) + 1 });
     log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people${r.arrival ? " (arrival)" : ""}. ${r.description ?? ""}`);
     // Where the time went, from the first movement to the answer (seconds).
     const sec = (ms) => (ms / 1000).toFixed(1);
     log(`trace ${trigger.source}: motion->check ${sec(started - trigger.motionAt)}s, gemini ${sec(r.gemini_ms ?? 0)}s, rules ${sec(r.rules_ms ?? 0)}s, total ${sec(Date.now() - trigger.motionAt)}s`);
-    // Someone is here: fetch the greeting now instead of waiting for the next 8-second poll.
-    if (people) setTimeout(() => void announceOnce().catch((e) => log("announce failed:", e.message)), 1500);
+    if (r.announcements?.length) {
+      // The greeting came back with the answer: speak it now.
+      await speakAll(r.announcements);
+      log(`trace ${trigger.source}: motion->spoken ${sec(Date.now() - trigger.motionAt)}s`);
+    } else if (people) {
+      setTimeout(() => void announceOnce().catch((e) => log("announce failed:", e.message)), 1500);
+    } else if (trigger.source === "motion-start" && !trigger.retry && motionOn.get(camera)) {
+      // The first snapshot can catch only the door opening: look once more while the movement goes on.
+      lastCheck.set(camera, { ...lastCheck.get(camera), at: 0 });
+      setTimeout(() => void presenceCheck(camera, { ...trigger, retry: true }), 2500);
+    }
   } catch (e) {
     // Not counted as a check: retry in 45 s rather than waiting the full gap.
     lastCheck.set(camera, { ...(prev ?? {}), failedAt: Date.now() });
@@ -422,13 +442,14 @@ function startMqtt() {
   mqttClient.on("error", (e) => log("MQTT error", e.message));
   mqttClient.on("message", (topic, payload) => {
     const m = topic.match(/^frigate\/([^/]+)\/motion$/);
+    if (m) motionOn.set(m[1], payload.toString() === "ON");
     if (m && payload.toString() === "ON") {
       // Fresh movement after a quiet spell: forget the empty-room back-off.
       const prev = lastCheck.get(m[1]);
       if (prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
-      // Wait a moment so the snapshot shows the person, not just the door opening.
+      // A short wait so the snapshot shows the person; if it is still empty, one more look follows.
       const motionAt = Date.now();
-      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt }), 2500);
+      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt }), 1000);
     }
   });
 }

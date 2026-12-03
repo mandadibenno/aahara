@@ -198,6 +198,28 @@ export function fill(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "").replace(/,\s*([!.?])/g, "$1").replace(/\s+([,!.?])/g, "$1").replace(/\s{2,}/g, " ").trim();
 }
 
+/** Camera greetings must be instant, so they are fixed sentences (no AI call) and use no name (the
+ *  camera can't tell who it saw). A few variants, picked by the minute, so it doesn't sound robotic. */
+const CAMERA_LINES: Partial<Record<Purpose, Record<"en" | "hi", string[]>>> = {
+  morning_greeting: {
+    en: ["Good morning everyone!", "Good morning! Hope you slept well.", "Good morning, have a lovely day!"],
+    hi: ["सभी को सुप्रभात!", "सुप्रभात! आशा है नींद अच्छी आई।", "सुप्रभात, आपका दिन शुभ हो!"],
+  },
+  welcome_home: {
+    en: ["Welcome home!", "Welcome back home!", "Hello, welcome home!"],
+    hi: ["घर में स्वागत है!", "वापस घर में स्वागत है!", "नमस्ते, घर में स्वागत है!"],
+  },
+};
+export function cameraGreeting(purpose: Purpose, lang: "en" | "hi", extra: Record<string, string>, at: string): string {
+  const lines = CAMERA_LINES[purpose]?.[lang];
+  if (!lines) return fill(TEMPLATES[purpose][lang], { name: "", ...extra });
+  const minute = Math.floor(Date.parse(at) / 60_000);
+  let text = lines[((minute % lines.length) + lines.length) % lines.length];
+  if (purpose === "morning_greeting" && extra.breakfast) text += lang === "hi" ? ` आज नाश्ते में ${extra.breakfast} है।` : ` Breakfast today is ${extra.breakfast}.`;
+  if (purpose === "welcome_home" && extra.dinner) text += lang === "hi" ? ` आज रात खाने में ${extra.dinner} है।` : ` Tonight's dinner is ${extra.dinner}.`;
+  return text;
+}
+
 export function durationText(minutes: number): string {
   const m = Math.max(0, Math.round(minutes));
   const h = Math.floor(m / 60);

@@ -28,6 +28,7 @@ interface Body {
   devices?: { kind: "camera" | "speaker"; external_id: string; name: string; status: string; compatible: boolean; compatibility_note?: string; capabilities?: Record<string, unknown> }[];
   events?: { external_id: string; camera: string; label: string; activity?: string; zone?: string; score?: number; started_at: string; ended_at?: string | null; person?: string | null }[];
   results?: { id: string; ok: boolean; reason?: string }[];
+  speak_now?: boolean;
 }
 
 type Hub = { id: string; owner_id: string; household_id: string | null; vision_paused: boolean; recording_paused: boolean; announcements_paused: boolean; record_mode: string; retain_days: number; record_quality: string; alexa_provider: string; quiet_start: string; quiet_end: string; face_recognition: boolean; scene_ai: boolean };
@@ -36,6 +37,20 @@ async function members(a: Admin, hub: Hub): Promise<string[]> {
   if (!hub.household_id) return [hub.owner_id];
   const { data } = await a.from("household_members").select("user_id").eq("household_id", hub.household_id);
   return [...new Set([hub.owner_id, ...(data ?? []).map((m) => m.user_id)])];
+}
+
+/** Hand out queued announcements. Claimed atomically: only rows this call moves from "queued" are
+ *  returned, so two overlapping claims (or a restarted hub) can never get the same one twice. */
+async function claimAnnouncements(a: Admin, hub: Hub) {
+  const { data: queued } = await a.from("announcements").select("id, text, lang, priority, speaker_ids").eq("hub_id", hub.id).eq("status", "queued")
+    .gt("expires_at", new Date().toISOString()).order("created_at").limit(5);
+  if (!queued?.length) return [];
+  if (hub.announcements_paused) {
+    await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", queued.map((q) => q.id)).eq("status", "queued");
+    return [];
+  }
+  const { data: got } = await a.from("announcements").update({ status: "sending" }).in("id", queued.map((q) => q.id)).eq("status", "queued").select("id");
+  return queued.filter((q) => (got ?? []).some((g) => g.id === q.id));
 }
 
 /** Household members who opted in to face recognition, with the first name used in Frigate's face library. */
@@ -159,8 +174,8 @@ serve(async (req) => {
     case "claim": {
       // Hand out queued announcements and vision requests (look now, home-camera workouts).
       const now = new Date().toISOString();
-      const [{ data: queued }, { data: vq }, { data: stops }] = await Promise.all([
-        a.from("announcements").select("id, text, lang, priority, speaker_ids").eq("hub_id", h.id).eq("status", "queued").gt("expires_at", now).order("created_at").limit(5),
+      const [announcements, { data: vq }, { data: stops }] = await Promise.all([
+        claimAnnouncements(a, h),
         a.from("vision_requests").select("id, kind, camera, params").eq("hub_id", h.id).eq("status", "queued").gt("created_at", new Date(Date.now() - 2 * 60_000).toISOString()).order("created_at").limit(3),
         a.from("vision_requests").select("id").eq("hub_id", h.id).eq("status", "running").eq("stop_requested", true),
       ]);
@@ -170,15 +185,6 @@ serve(async (req) => {
       if (vq?.length) {
         const { data: got } = await a.from("vision_requests").update({ status: "running", updated_at: now }).in("id", vq.map((q) => q.id)).eq("status", "queued").select("id");
         vision = vq.filter((q) => (got ?? []).some((g) => g.id === q.id));
-      }
-      let announcements = queued ?? [];
-      if (announcements.length && h.announcements_paused) {
-        await a.from("announcements").update({ status: "skipped", reason: "announcements paused" }).in("id", announcements.map((q) => q.id)).eq("status", "queued");
-        announcements = [];
-      }
-      if (announcements.length) {
-        const { data: got } = await a.from("announcements").update({ status: "sending" }).in("id", announcements.map((q) => q.id)).eq("status", "queued").select("id");
-        announcements = announcements.filter((q) => (got ?? []).some((g) => g.id === q.id));
       }
       return json(req, { announcements, vision, stop: (stops ?? []).map((x) => x.id) });
     }
@@ -229,10 +235,14 @@ serve(async (req) => {
           hub_id: h.id, camera_id: cam.id, external_id: `gemini-${cam.id}-${at.slice(0, 16)}`, label: "person",
           activity: r.activities[0]?.slice(0, 40) ?? null, zone, score: null, started_at: at, ended_at: null, person_user_id: null,
         }, { onConflict: "hub_id,external_id" });
-        if (arrival) for (const uid of await members(a, h)) await handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined });
+        // Everyone's rules at once (the greeting is de-duplicated per household).
+        if (arrival) await Promise.all((await members(a, h)).map((uid) => handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined })));
       }
+      // Hand the greeting straight back so the hub speaks now, instead of on its next collection.
+      // Only for hubs that ask (older hubs would never speak a message claimed here).
+      const announcements = arrival && body.speak_now === true ? await claimAnnouncements(a, h) : [];
       // Timings let the hub log where a slow greeting spent its time.
-      return json(req, { people: r.people, description: r.description, arrival, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
+      return json(req, { people: r.people, description: r.description, arrival, announcements, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
     }
 
     case "vision_result": {

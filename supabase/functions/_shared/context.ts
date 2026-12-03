@@ -3,7 +3,7 @@
 // AI is used only to word a message, and every spoken message passes speakerSafe().
 import { z } from "zod";
 import {
-  conditionsHold, dedupeKey, defaultRules, durationText, fill, gate, matchesTrigger, nextMode, speakerSafe, TEMPLATES, timeBetween,
+  cameraGreeting, conditionsHold, dedupeKey, defaultRules, durationText, fill, gate, matchesTrigger, nextMode, speakerSafe, TEMPLATES, timeBetween,
 } from "./core/automation.ts";
 import type { Action, ContextEvent, Facts, Mode, Purpose, Rule } from "./core/automation.ts";
 import { localDate, localTime, zonedToUtc } from "./core/time.ts";
@@ -96,6 +96,8 @@ interface Wording { purpose: Purpose; person: Person; event: ContextEvent; spoke
 
 async function word(a: Admin, w: Wording): Promise<{ text: string; ai: boolean }> {
   const lang = w.spoken ? w.person.voiceLanguage : "en";
+  // Someone just walked in: speak within seconds, so no AI call (it took 2-5 s).
+  if (w.spoken && w.event.type === "camera.person") return { text: cameraGreeting(w.purpose, lang, w.extra, w.event.at), ai: false };
   const fallback = fill(TEMPLATES[w.purpose][lang], { name: w.person.name, ...w.extra });
   const aiPurposes: Purpose[] = ["welcome_home", "morning_greeting", "office_end", "gym_start", "gym_end"];
   if (!aiPurposes.includes(w.purpose) || !(await hasConsent(a, w.person.id, "ai_processing"))) return { text: fallback, ai: false };
@@ -140,10 +142,12 @@ async function extraFor(a: Admin, p: Person, e: ContextEvent, purpose: Purpose):
     x.diet = prof?.diet_type ?? "unknown";
     if (prof?.allergies?.length) x.avoid = prof.allergies.join(", ");
   }
-  if (purpose === "welcome_home" || purpose === "office_end") {
+  if (purpose === "welcome_home" || purpose === "office_end" || purpose === "morning_greeting") {
     const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [p.id]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const dinner = plan?.content?.meals?.find((m: { slot: string }) => m.slot === "dinner") as { title: string } | undefined;
-    if (dinner) x.dinner = dinner.title;
+    const meal = (slot: string) => (plan?.content?.meals?.find((m: { slot: string }) => m.slot === slot) as { title: string } | undefined)?.title;
+    const dinner = meal("dinner"), breakfast = meal("breakfast");
+    if (dinner && purpose !== "morning_greeting") x.dinner = dinner;
+    if (breakfast && purpose === "morning_greeting") x.breakfast = breakfast;
   }
   return x;
 }
@@ -162,8 +166,7 @@ export async function handleEvent(a: Admin, userId: string, e: ContextEvent, now
   const matching = (rules ?? []).filter((r) => matchesTrigger(r.trigger, e)) as (Rule & { id: string })[];
   if (!matching.length) return { mode: p.mode, ran: 0 };
 
-  const f = await facts(a, p, now);
-  const hub = await hubFor(a, userId);
+  const [f, hub] = await Promise.all([facts(a, p, now), hubFor(a, userId)]);
   let ran = 0;
   for (const rule of matching) {
     const record = (outcome: "done" | "skipped" | "failed", reason?: string, details: Record<string, unknown> = {}) =>
