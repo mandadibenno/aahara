@@ -1,0 +1,45 @@
+# Ojas rebuild: product plan and roadmap
+
+**Vision:** a personal health operating system. It connects what you eat, how you move, how you sleep, what your reports say and who cares for you into one calm intelligence, with qualified professionals one step away.
+
+## Information architecture
+
+| Tab (mobile bottom bar / desktop sidebar) | Answers | Contains |
+|---|---|---|
+| **Today** | What matters now? | Time-of-day briefing, 3 priorities, quick log, medications due, next appointment, data freshness |
+| **Food** | What do I eat? | Meal plan (day/week, regenerate one meal), food log (photo, voice, text, barcode, label, search, saved), grocery, kitchen (ingredients → recipes) |
+| **Ojas** (centre) | Ask anything | Assistant with your authorised context, voice in/out, sources cited, emergency escalation |
+| **Move** | How do I train and recover? | Workout plans, workout log (sets/reps/weight), steps, sleep and recovery, Coach (on-device rep counting) |
+| **Health** | What has changed? | Timeline (lifetime memory), records and reports, vitals and logs, trends, Detective (patterns), weight journey, doctor visits |
+| Profile menu (avatar) | Me and mine | Family profiles, Care team and doctors, Devices and apps, Alexa, Plan and billing, Privacy and data, Settings, Feedback |
+
+Professionals get a separate **Ojas Pro** portal (`/pro`), and staff get an **Admin** console (`/admin`). Both are on the same backend, with role checks and audit logs.
+
+## Phases (in your priority order)
+
+Each phase ends with the app working, tests passing and a commit. Status is updated as work lands.
+
+| # | Phase | Scope | Status |
+|---|---|---|---|
+| 0 | Audit, research, backup | `00-audit.md`, `01-research.md`, this plan, archive branch | ✅ Done |
+| 1 | Foundation clean-up + design system + new navigation | Remove camera, places, automations and Voice Monkey from the app; new tokens, typography, components, light and dark themes; new shell and IA; Alexa settings page | In progress |
+| 2 | AI benchmark and provider architecture | Measured Claude vs Gemini comparison on your data types; capability-based routing (fast / vision / reasoning); tool layer; safety and urgency module | Next |
+| 3 | Profiles and onboarding | Guided onboarding (goals, lifestyle, allergies, conditions, medications, sleep, language); adaptive Today | |
+| 4 | Unified daily logs | Vitals (BP, glucose, HR, SpO2, temperature), symptoms, mood/stress, digestion, cycle, notes; source labels; edit, filter and export | |
+| 5 | Nutrition, food logging, weight | Barcode (Open Food Facts), label scan, search, recipes, regenerate one meal, weekly plans, budget; weight journey with BMR/TDEE and milestones | |
+| 6 | Records intelligence and lifetime memory | Async report jobs with progress; confirm unclear values; history comparison; timeline; natural-language search with citations; doctor-ready summary | |
+| 7 | Fitness | Workout plans and logs, recovery, rest-day guidance, restrictions | |
+| 8 | Integrations | Connector framework (OAuth, refresh, incremental sync, de-duplication, sync history); Health Connect extended; WHOOP/Oura foundations; HealthKit foundation | |
+| 9 | Detective (patterns) | Association engine with minimum-data thresholds and uncertainty language | |
+| 10 | Care: doctors and professionals | Pro registration, NMC/council verification workflow, admin approval, discovery, enquiries with explicit sharing consent, visit companion | |
+| 11 | Family | Profiles for dependents, guardian consent, caregiver permissions, emergency passport | |
+| 12 | Alexa | OAuth account linking, logging intents with confirmation, Reminders API, Hindi | |
+| 13 | Subscriptions and admin | Entitlements, trials, usage limits, Razorpay (test mode first), admin console, feature flags | |
+| 14 | Hardening and the test week | Performance benchmarks (p50/p95), accessibility, E2E tests, test-week dashboard, in-app feedback, 7-day checklist | |
+
+## Rules for every phase
+
+- No simulated integrations, invented data or fake statuses. Unbuilt features are not shown.
+- Deterministic code for numbers; AI only for language, extraction and judgement, always validated.
+- Wellness, not diagnosis: no diagnoses, doses or treatment changes. Emergencies get emergency guidance.
+- No destructive database change and no production release without your explicit approval.
