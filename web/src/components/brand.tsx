@@ -11,9 +11,9 @@ const DROP = "M0-54C15-35 31-18 31 0A31 31 0 1 1-31 0C-31-18-15-35 0-54Z";
 export function Mark({ size = 32, tile = true }: { size?: number; tile?: boolean }) {
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden focusable="false">
-      {tile && <rect width="512" height="512" rx="114" fill="#0f5b52" />}
+      {tile && <rect width="512" height="512" rx="114" fill="#000000" />}
       <path d={RING} fill="none" stroke={tile ? "#FBF4E6" : "currentColor"} strokeWidth="46" strokeLinecap="round" />
-      <path transform="translate(346 178) rotate(45) scale(1.2)" d={DROP} fill="#F29A5A" />
+      <path transform="translate(346 178) rotate(45) scale(1.2)" d={DROP} fill="#FF3B30" />
     </svg>
   );
 }
@@ -35,9 +35,9 @@ export function Orb({ size = 40, state = "live" }: { size?: number; state?: "liv
       <svg width={size} height={size} viewBox="0 0 64 64">
         <defs>
           <radialGradient id={`${id}a`} cx="35%" cy="30%" r="75%">
-            <stop offset="0" stopColor="#FFE3CC" />
-            <stop offset="0.45" stopColor="#F29A5A" />
-            <stop offset="1" stopColor="#0F5B52" />
+            <stop offset="0" stopColor="#FF6B61" />
+            <stop offset="0.45" stopColor="#D70015" />
+            <stop offset="1" stopColor="#1C1C1E" />
           </radialGradient>
         </defs>
         <g className="orb-core">
@@ -219,7 +219,7 @@ export function CelebrateProvider({ children }: { children: ReactNode }) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     el.width = innerWidth * dpr; el.height = innerHeight * dpr;
     ctx.scale(dpr, dpr);
-    const colors = ["#F29A5A", "#0f5b52", "#6ccbb8", "#d9694a", "#6c63b5", "#3a87a8"];
+    const colors = ["#FF3B30", "#000000", "#8E8E93", "#d9694a", "#6c63b5", "#3a87a8"];
     const parts = Array.from({ length: 70 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.38,
       vx: (Math.random() - 0.5) * 9, vy: -Math.random() * 11 - 4, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,

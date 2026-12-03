@@ -1,15 +1,13 @@
-/* Ojas design system — "calm intelligence".
-   Deep teal (trust, clinical calm), saffron (warmth, energy, Indian kitchens), porcelain (paper, quiet).
-   Instrument Serif for human moments (headlines, the daily briefing); Geist for everything you read and every number.
+/* Ojas design system — "black, white and red".
+   Black and white with greys for hierarchy; red is the single accent for highlights and anything that needs attention.
+   Type is the system font: SF Pro on Apple devices (Apple's licence doesn't allow bundling it), Inter everywhere else.
    See docs/design-system.md. */
-@import "@fontsource/instrument-serif/400.css";
-@import "@fontsource/instrument-serif/400-italic.css";
-@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/inter/wght.css";
 
 :root {
-  --font: "Geist Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Telugu", "Noto Sans Devanagari", sans-serif;
-  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --font-num: "Geist Variable", system-ui, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter Variable", "Segoe UI", Roboto, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Telugu", "Noto Sans Devanagari", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Variable", "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-num: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Variable", "Segoe UI", Roboto, sans-serif;
 
   /* Shape and spacing (4-pt grid) */
   --radius-lg: 24px;
@@ -31,50 +29,51 @@
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* Palette — light */
-  --bg: #f5f3ee;
-  --bg-tint: #edeae2;
+  --bg: #ffffff;
+  --bg-tint: #f5f5f7;
   --surface: #ffffff;
-  --surface-2: #f3f0ea;
-  --surface-3: #e9e5dc;
-  --border: #e6e1d7;
-  --border-strong: #d4cec1;
-  --text: #141a18;
-  --muted: #59615d;
-  --faint: #858c88;
+  --surface-2: #f5f5f7;
+  --surface-3: #e8e8ed;
+  --border: #e5e5ea;
+  --border-strong: #c7c7cc;
+  --text: #000000;
+  --muted: #636366;
+  --faint: #8e8e93;
 
-  --primary: #0f5b52;
-  --primary-strong: #0a453e;
+  --primary: #000000;
+  --primary-strong: #1c1c1e;
   --primary-ink: #ffffff;
-  --primary-soft: #dcede9;
-  --accent: #e0782f;
-  --accent-soft: #fcebdd;
-  --accent-ink: #5c2c05;
+  --primary-soft: #f2f2f7;
+  /* The one colour: red, for highlights and anything that needs attention. */
+  --accent: #d70015;
+  --accent-soft: #fdecee;
+  --accent-ink: #8a000d;
 
-  --good: #23774a;
-  --good-soft: #e0f1e6;
-  --warn: #8a5300;
-  --warn-soft: #fbefd6;
-  --bad: #b1302a;
-  --bad-soft: #fbe6e3;
-  --info: #285e93;
-  --info-soft: #e4edf7;
+  --good: #000000;
+  --good-soft: #f2f2f7;
+  --warn: #8a000d;
+  --warn-soft: #fdecee;
+  --bad: #d70015;
+  --bad-soft: #fdecee;
+  --info: #3a3a3c;
+  --info-soft: #f2f2f7;
 
-  /* Domains: each kind of health data keeps one colour everywhere */
-  --c-energy: #d9694a;
-  --c-protein: #0f5b52;
-  --c-carbs: #d98e1f;
-  --c-fat: #8a6bb0;
-  --c-fibre: #6f9a5b;
-  --c-water: #3a87a8;
-  --c-sleep: #6c63b5;
-  --c-move: #e07a3a;
-  --c-heart: #c4506b;
-  --c-mind: #4f9a8f;
+  /* Data series: shades of grey, darkest = most important. */
+  --c-energy: #d70015;
+  --c-protein: #000000;
+  --c-carbs: #636366;
+  --c-fat: #8e8e93;
+  --c-fibre: #aeaeb2;
+  --c-water: #000000;
+  --c-sleep: #3a3a3c;
+  --c-move: #000000;
+  --c-heart: #3a3a3c;
+  --c-mind: #636366;
 
-  --chart-1: var(--primary);
-  --chart-2: var(--accent);
-  --chart-3: var(--c-sleep);
-  --chart-4: var(--c-water);
+  --chart-1: #000000;
+  --chart-2: #d70015;
+  --chart-3: #aeaeb2;
+  --chart-4: #d1d1d6;
 
   --shadow-sm: 0 1px 2px rgb(40 34 20 / 6%);
   --shadow: 0 1px 2px rgb(40 34 20 / 5%), 0 10px 30px -14px rgb(40 34 20 / 22%);
@@ -84,44 +83,49 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0b0f0e;
-  --bg-tint: #101614;
-  --surface: #131a18;
-  --surface-2: #19221f;
-  --surface-3: #202b27;
-  --border: #232e2a;
-  --border-strong: #31403a;
-  --text: #ecf0ee;
-  --muted: #9ca7a2;
-  --faint: #707b76;
+  --bg: #000000;
+  --bg-tint: #0a0a0a;
+  --surface: #141414;
+  --surface-2: #1c1c1e;
+  --surface-3: #2c2c2e;
+  --border: #262628;
+  --border-strong: #3a3a3c;
+  --text: #ffffff;
+  --muted: #a1a1a6;
+  --faint: #6e6e73;
 
-  --primary: #6ccbb8;
-  --primary-strong: #93dccd;
-  --primary-ink: #06201b;
-  --primary-soft: #12332d;
-  --accent: #f29a5a;
-  --accent-soft: #3a2414;
-  --accent-ink: #fcdcc4;
+  --primary: #ffffff;
+  --primary-strong: #f2f2f7;
+  --primary-ink: #000000;
+  --primary-soft: #1c1c1e;
+  --accent: #ff453a;
+  --accent-soft: #3a1412;
+  --accent-ink: #ff9f97;
 
-  --good: #8bd5a4;
-  --good-soft: #15301f;
-  --warn: #f1c26e;
-  --warn-soft: #362a12;
-  --bad: #ff9d90;
-  --bad-soft: #3c1b17;
-  --info: #9cc3ef;
-  --info-soft: #172739;
+  --good: #ffffff;
+  --good-soft: #1c1c1e;
+  --warn: #ff9f97;
+  --warn-soft: #3a1412;
+  --bad: #ff453a;
+  --bad-soft: #3a1412;
+  --info: #d1d1d6;
+  --info-soft: #1c1c1e;
 
-  --c-energy: #f08c6c;
-  --c-protein: #6ccbb8;
-  --c-carbs: #f2b65a;
-  --c-fat: #b89be0;
-  --c-fibre: #a6cf8e;
-  --c-water: #6cc0e0;
-  --c-sleep: #a59cf0;
-  --c-move: #f5a06a;
-  --c-heart: #f08aa2;
-  --c-mind: #7fd1c4;
+  --c-energy: #ff453a;
+  --c-protein: #ffffff;
+  --c-carbs: #a1a1a6;
+  --c-fat: #6e6e73;
+  --c-fibre: #48484a;
+  --c-water: #ffffff;
+  --c-sleep: #d1d1d6;
+  --c-move: #ffffff;
+  --c-heart: #d1d1d6;
+  --c-mind: #a1a1a6;
+
+  --chart-1: #ffffff;
+  --chart-2: #ff453a;
+  --chart-3: #636366;
+  --chart-4: #3a3a3c;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 12px 32px -16px rgb(0 0 0 / 60%);
@@ -144,10 +148,10 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
-  font-feature-settings: "ss01";
+  font-feature-settings: "cv11", "ss03";
 }
 h1, h2, h3, h4 { line-height: 1.25; margin: 0; letter-spacing: -0.01em; font-weight: 700; text-wrap: balance; }
-h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(2rem, 1.6rem + 1.8vw, 2.75rem); line-height: 1.08; letter-spacing: -0.015em; }
+h1 { font-family: var(--font-display); font-weight: 750; font-size: clamp(1.9rem, 1.5rem + 1.8vw, 2.6rem); line-height: 1.08; letter-spacing: -0.03em; }
 h2 { font-size: 1.06rem; font-weight: 680; }
 h3 { font-size: 1rem; }
 p { margin: 0; }
@@ -156,7 +160,7 @@ img { max-width: 100%; display: block; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2.5px solid var(--primary); outline-offset: 3px; border-radius: 8px; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
-.display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.01em; }
+.display { font-family: var(--font-display); font-weight: 750; letter-spacing: -0.03em; }
 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
 /* ---------- App shell: floating tab bar on phones, side rail on wide screens ---------- */
@@ -208,7 +212,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     background: var(--bg-tint); backdrop-filter: none;
   }
   .nav .brand { display: flex; align-items: center; gap: 10px; padding: 0 12px 26px; text-decoration: none; color: var(--text); }
-  .nav .brand strong { font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; letter-spacing: -0.01em; }
+  .nav .brand strong { font-family: var(--font-display); font-size: 1.4rem; font-weight: 750; letter-spacing: -0.03em; }
   .nav a { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 14px; font-size: 0.94rem; height: 46px; color: var(--muted); }
   .nav a:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
   .nav a[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
@@ -329,7 +333,7 @@ a.card { color: inherit; text-decoration: none; display: block; }
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 48px; padding: 12px 20px; border-radius: 16px; border: 1px solid transparent;
+  min-height: 48px; padding: 12px 22px; border-radius: 999px; border: 1px solid transparent;
   font-weight: 650; letter-spacing: -0.005em; cursor: pointer; text-decoration: none; user-select: none;
   transition: transform 160ms var(--ease), background 200ms var(--ease), box-shadow 200ms var(--ease), opacity 200ms;
 }
@@ -437,7 +441,7 @@ textarea.input { min-height: 104px; resize: vertical; }
 .alert svg { flex: none; margin-top: 2px; }
 .empty { text-align: center; padding: var(--s-6) var(--s-4); color: var(--muted); display: flex; flex-direction: column; gap: var(--s-3); align-items: center; }
 .empty .illo { width: 132px; height: auto; margin-bottom: 4px; }
-.empty strong { font-family: var(--font-display); font-weight: 400; font-size: 1.4rem; color: var(--text); letter-spacing: -0.01em; }
+.empty strong { font-family: var(--font-display); font-weight: 700; font-size: 1.25rem; color: var(--text); letter-spacing: -0.01em; }
 .empty .small { max-width: 34ch; }
 .skeleton { border-radius: 14px; background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3) 50%, var(--surface-2) 70%); background-size: 300% 100%; animation: shimmer 1.6s var(--ease) infinite; min-height: 18px; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
@@ -490,7 +494,7 @@ dialog.sheet[open] { animation: sheet-up 380ms var(--ease); }
 @keyframes orb-pulse { 50% { transform: scale(1.05); } }
 @keyframes orb-think { 50% { transform: scale(0.92) rotate(12deg); } }
 .agent-card { display: flex; gap: 14px; align-items: flex-start; }
-.agent-card .says { font-family: var(--font-display); font-size: clamp(1.3rem, 1.15rem + 0.6vw, 1.55rem); line-height: 1.3; letter-spacing: -0.005em; }
+.agent-card .says { font-family: var(--font-display); font-weight: 650; font-size: clamp(1.2rem, 1.1rem + 0.5vw, 1.4rem); line-height: 1.3; letter-spacing: -0.02em; }
 .agent-card .says + .says { font-family: var(--font); font-size: 0.98rem; line-height: 1.55; color: var(--muted); }
 .ask-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .ask-chips::-webkit-scrollbar { display: none; }
@@ -525,7 +529,7 @@ dialog.sheet[open] { animation: sheet-up 380ms var(--ease); }
   width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-strong); background: transparent; display: grid; place-items: center;
   cursor: pointer; flex: none; color: transparent; transition: all 260ms var(--ease-spring);
 }
-.tick[aria-pressed="true"] { background: var(--c, var(--good)); border-color: var(--c, var(--good)); color: #fff; transform: scale(1.05); }
+.tick[aria-pressed="true"] { background: var(--c, var(--good)); border-color: var(--c, var(--good)); color: var(--primary-ink); transform: scale(1.05); }
 .tick:active { transform: scale(0.9); }
 .garden { position: relative; border-radius: var(--radius-lg); overflow: hidden; background: linear-gradient(180deg, color-mix(in srgb, var(--c-water) 12%, var(--surface)) 0%, var(--surface) 70%); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .garden svg { display: block; width: 100%; height: auto; }
@@ -561,11 +565,11 @@ dialog.sheet[open] { animation: sheet-up 380ms var(--ease); }
 :root[data-theme="dark"] .streak { color: var(--accent); }
 .week-dots { display: flex; gap: 6px; }
 .week-dots span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 0.68rem; font-weight: 700; background: var(--surface-2); color: var(--faint); }
-.week-dots span.on { background: var(--c, var(--primary)); color: #fff; }
+.week-dots span.on { background: var(--c, var(--primary)); color: var(--primary-ink); }
 .week-dots span.today { box-shadow: inset 0 0 0 2px var(--c, var(--primary)); }
 .cheer { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--c-heart) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c-heart) 18%, transparent); animation: rise 360ms var(--ease-spring); }
 .cheer .emoji { font-size: 1.6rem; line-height: 1; }
-.avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; background: var(--c, var(--primary)); flex: none; font-size: 0.95rem; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: var(--primary-ink); background: var(--c, var(--primary)); flex: none; font-size: 0.95rem; }
 .avatar-pair { display: flex; }
 .avatar-pair .avatar { border: 2px solid var(--surface); }
 .avatar-pair .avatar + .avatar { margin-left: -10px; }
