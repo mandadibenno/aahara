@@ -389,6 +389,8 @@ async function speakList(announcements) {
 const pending = []; // kept for compatibility with flushEvents (no local events any more)
 const lastCheck = new Map(); // camera -> { at, people }
 const motionOn = new Map(); // camera -> is Frigate reporting movement right now
+const motionOffAt = new Map(); // camera -> when movement last stopped
+const QUIET_SPELL_MS = 3 * 60_000; // movement after this much stillness counts as "fresh"
 let daily = { day: "", count: 0 };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -413,6 +415,8 @@ async function presenceCheck(camera, trigger = { source: "poll", motionAt: Date.
     const r = await cloud("presence_image", { camera, image_b64, mime: "image/jpeg", at: new Date().toISOString(), speak_now: true });
     const people = r.people ?? 0;
     lastCheck.set(camera, { at: Date.now(), people, empties: people ? 0 : (prev?.empties ?? 0) + 1 });
+    if (r.checks_today) daily.count = r.checks_today;
+    if (r.capped) log("camera checks: daily limit reached, paused until midnight");
     log(`presence check (${daily.count}/${PRESENCE_DAILY_CAP} today): ${r.people ?? "?"} people${r.arrival ? " (arrival)" : ""}. ${r.description ?? ""}`);
     // Where the time went, from the first movement to the answer (seconds).
     const sec = (ms) => (ms / 1000).toFixed(1);
@@ -423,7 +427,7 @@ async function presenceCheck(camera, trigger = { source: "poll", motionAt: Date.
       log(`trace ${trigger.source}: motion->spoken ${sec(Date.now() - trigger.motionAt)}s`);
     } else if (people) {
       setTimeout(() => void announceOnce().catch((e) => log("announce failed:", e.message)), 1500);
-    } else if (trigger.source === "motion-start" && !trigger.retry && motionOn.get(camera)) {
+    } else if (trigger.source === "motion-start" && trigger.fresh && !trigger.retry && motionOn.get(camera)) {
       // The first snapshot can catch only the door opening: look once more while the movement goes on.
       lastCheck.set(camera, { ...lastCheck.get(camera), at: 0 });
       setTimeout(() => void presenceCheck(camera, { ...trigger, retry: true }), 2500);
@@ -443,13 +447,17 @@ function startMqtt() {
   mqttClient.on("message", (topic, payload) => {
     const m = topic.match(/^frigate\/([^/]+)\/motion$/);
     if (m) motionOn.set(m[1], payload.toString() === "ON");
+    if (m && payload.toString() !== "ON") motionOffAt.set(m[1], Date.now());
     if (m && payload.toString() === "ON") {
-      // Fresh movement after a quiet spell: forget the empty-room back-off.
+      // Movement after a real quiet spell (3+ minutes still) is "fresh": forget the empty-room back-off
+      // and allow a second look. Movement that keeps coming back (the camera turning, light flicker)
+      // stays on the back-off, so an empty room doesn't use up the daily Gemini checks.
+      const offAt = motionOffAt.get(m[1]);
+      const fresh = !offAt || Date.now() - offAt >= QUIET_SPELL_MS;
       const prev = lastCheck.get(m[1]);
-      if (prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
-      // A short wait so the snapshot shows the person; if it is still empty, one more look follows.
+      if (fresh && prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
       const motionAt = Date.now();
-      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt }), 1000);
+      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt, fresh }), 1000);
     }
   });
 }

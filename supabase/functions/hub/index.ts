@@ -9,6 +9,9 @@ import { handleEvent } from "../_shared/context.ts";
 import { isArrival } from "../_shared/core/automation.ts";
 import { describeSnapshot } from "../_shared/scene.ts";
 import { claimAnnouncements, CLOUD_VOICE, speakNowIfCloud } from "../_shared/voice.ts";
+import { localDate, zonedToUtc } from "../_shared/core/time.ts";
+
+const PRESENCE_DAILY_CAP = 300; // Gemini camera checks per home per day
 
 interface Body {
   id?: string;
@@ -207,6 +210,10 @@ serve(async (req) => {
       if (!cam?.enabled || !cam.approved_area) return json(req, { people: 0, reason: "camera not approved" });
       const img = String(body.image_b64 ?? "");
       if (img.length < 1000 || img.length > 1_400_000) throw new HttpError(413, "Snapshot missing or too large.");
+      // Daily cap kept here, not on the laptop: a hub restart must not reset it.
+      const dayStart = zonedToUtc(localDate(new Date(), "Asia/Kolkata"), "00:00", "Asia/Kolkata").toISOString();
+      const { count: usedToday } = await a.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", h.owner_id).eq("task", "home_look").gte("created_at", dayStart);
+      if ((usedToday ?? 0) >= PRESENCE_DAILY_CAP) return json(req, { people: 0, reason: `daily limit of ${PRESENCE_DAILY_CAP} camera checks reached`, capped: true });
       const t0 = Date.now();
       const r = await describeSnapshot(a, h.owner_id, img, body.mime === "image/png" ? "image/png" : "image/jpeg", []);
       const geminiMs = Date.now() - t0;
@@ -230,7 +237,7 @@ serve(async (req) => {
       if (arrival) await speakNowIfCloud(a, h);
       const announcements = arrival && body.speak_now === true && h.alexa_provider !== CLOUD_VOICE ? await claimAnnouncements(a, h) : [];
       // Timings let the hub log where a slow greeting spent its time.
-      return json(req, { people: r.people, description: r.description, arrival, announcements, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
+      return json(req, { people: r.people, description: r.description, arrival, announcements, checks_today: (usedToday ?? 0) + 1, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
     }
 
     case "vision_result": {
