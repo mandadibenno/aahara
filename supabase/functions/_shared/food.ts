@@ -79,6 +79,7 @@ export async function estimateFood(a: Admin, userId: string, input: { text?: str
   const { data } = await structured({
     admin: a,
     task: input.photoPath ? "food_photo" : "food_text",
+    timeoutMs: 20_000, // someone is waiting; then the backup (if set) or a clear message
     billTo: [userId],
     system: FOOD_SYSTEM,
     content,

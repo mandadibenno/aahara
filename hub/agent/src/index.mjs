@@ -5,8 +5,8 @@
 //   - Checks each configured camera (ffprobe) and reports compatibility. Credentials never leave this machine.
 //   - Writes Frigate's camera config for approved, consented cameras only, keeping zones/masks drawn in Frigate's UI.
 //   - Applies pauses instantly over MQTT (recording, detection).
-//   - Runs no AI itself: Frigate only records and notices motion. On motion, one snapshot goes to
-//     Ojas, which asks Gemini whether someone is there (only when "Gemini camera AI" is on).
+//   - Spots people itself (Frigate's small person detector on the CPU; no image leaves the laptop) and asks
+//     Ojas for the greeting; if Ojas can't be reached it speaks a saved greeting. Gemini is only used for "Look now".
 //   - Speaks queued announcements through Alexa (Home Assistant Alexa Media Player or Voice Monkey).
 //   - Serves recordings to signed-in household members through a private HTTPS address (Tailscale Serve).
 import fs from "node:fs";
@@ -37,6 +37,11 @@ const COACH = env("COACH_URL", "http://coach:8091");
 // Gemini presence checks: at most one per camera every few minutes, and a daily cap (Gemini free tier).
 const PRESENCE_GAP_S = Number(env("PRESENCE_GAP_S", "45"));
 const PRESENCE_DAILY_CAP = Number(env("PRESENCE_DAILY_CAP", "300"));
+// Person detection on this laptop (Frigate's small built-in model on the CPU, no image leaves the laptop).
+// When on, Gemini is no longer asked "is someone there?"; it is kept only for "Look now".
+const LOCAL_DETECT = env("LOCAL_DETECT", "1") === "1";
+const HOME_TZ = env("HOME_TZ", "Asia/Kolkata");
+const ARRIVAL_GAP_MS = 30 * 60_000; // same rule as the server: nobody seen for 30 minutes
 const CAMERAS_FILE = `${DATA}/cameras.yaml`;
 const VERIFIED_FILE = `${DATA}/verified.json`;
 const STATE_FILE = `${DATA}/hub.json`;
@@ -51,8 +56,10 @@ function state() {
 function saveState(s) {
   fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2), { mode: 0o600 });
 }
+// Run the server function next to the database (Sydney): about 4x faster than the nearest region.
+const REGION = env("OJAS_REGION", "ap-southeast-2");
 async function cloud(action, body = {}, token = state().token) {
-  const res = await fetch(`${SERVER}/functions/v1/hub`, {
+  const res = await fetch(`${SERVER}/functions/v1/hub?forceFunctionRegion=${REGION}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(PUBLISHABLE_KEY ? { apikey: PUBLISHABLE_KEY } : {}) },
     body: JSON.stringify({ action, ...body }),
@@ -135,7 +142,7 @@ async function speak(provider, speakers, text, lang) {
     if (!res.ok) throw new Error(`Home Assistant ${res.status}`);
     return;
   }
-  if (provider === "voicemonkey") {
+  if (provider === "voicemonkey" || provider === "voicemonkey_cloud") {
     if (!VM_TOKEN) throw new Error("VOICEMONKEY_TOKEN not set");
     const devices = speakers.map((s) => s.external_id);
     if (!devices.length) throw new Error("no Voice Monkey device enabled in Ojas");
@@ -168,9 +175,10 @@ async function writeFrigateConfig() {
     mqtt: { enabled: true, host: "mqtt", port: 1883 },
     // Video only: no audio is recorded (privacy, and avoids audio transcoding errors on cheap cameras).
     ffmpeg: { hwaccel_args: env("FRIGATE_HWACCEL", "preset-nvidia"), output_args: { record: "preset-record-generic" } },
-    detectors: current.detectors ?? { cpu1: { type: "cpu" } },
-    objects: { track: ["person"] },
-    // No AI on the laptop: object detection and face recognition are off. Gemini does the looking.
+    detectors: current.detectors ?? { cpu1: { type: "cpu", num_threads: 2 } },
+    // Only people are looked for; low-confidence shapes are ignored.
+    objects: { track: ["person"], filters: { person: { min_score: 0.55, threshold: 0.7, min_area: 2500 } } },
+    // Person detection runs here (LOCAL_DETECT); face recognition stays off.
     face_recognition: { enabled: false },
     snapshots: { enabled: false },
     // Frigate 0.18 retention: Frigate deletes anything older on its own (rolling window).
@@ -203,9 +211,8 @@ async function writeFrigateConfig() {
             { path: `rtsp://127.0.0.1:8554/${c.id}_sub`, input_args: "preset-rtsp-restream", roles: ["detect"] },
           ],
       },
-      // Object detection off (no CPU AI). Frigate still notices motion on a small 3 fps picture,
-      // which costs very little and only decides when to ask Gemini.
-      detect: { enabled: false, width: 640, height: 360, fps: 3 },
+      // Person detection on a small 640x360, 5 fps picture (it only runs where there is motion, so it is light).
+      detect: { enabled: LOCAL_DETECT && visionOn, width: 640, height: 360, fps: 5 },
       motion: { ...(prev.motion ?? {}), enabled: true },
       record: { enabled: recordOn },
       // Zones and privacy masks drawn in Frigate's UI are kept.
@@ -234,7 +241,7 @@ function applyRuntimeSwitches() {
   const visionOn = settings.vision.allowed;
   const recordOn = !settings.recording.paused && settings.recording.mode !== "off" && visionOn;
   for (const c of settings.cameras) {
-    mqttClient.publish(`frigate/${c.external_id}/detect/set`, "OFF");
+    mqttClient.publish(`frigate/${c.external_id}/detect/set`, LOCAL_DETECT && visionOn ? "ON" : "OFF");
     mqttClient.publish(`frigate/${c.external_id}/motion/set`, visionOn ? "ON" : "OFF");
     mqttClient.publish(`frigate/${c.external_id}/recordings/set`, recordOn ? "ON" : "OFF");
   }
@@ -440,11 +447,86 @@ async function presenceCheck(camera, trigger = { source: "poll", motionAt: Date.
   }
 }
 
+// ---------- Local person detection -> greeting ----------
+const motionStartAt = new Map(); // camera -> when the current movement began
+const personCount = new Map(); // camera -> people Frigate sees right now
+const lastSent = new Map(); // camera -> last presence_local call (at most one a minute)
+const PRESENCE_FILE = `${DATA}/presence.json`;
+function presenceState() { try { return JSON.parse(fs.readFileSync(PRESENCE_FILE, "utf8")); } catch { return { lastSeen: {}, spoken: {} }; } }
+function savePresence(p) { try { fs.writeFileSync(PRESENCE_FILE, JSON.stringify(p)); } catch { /* best effort */ } }
+const localClock = (d = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: HOME_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+const localDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: HOME_TZ }).format(d);
+const between = (t, from, to) => (from <= to ? t >= from && t < to : t >= from || t < to);
+
+function onPersonCount(camera, count) {
+  const before = personCount.get(camera) ?? 0;
+  personCount.set(camera, count);
+  if (count <= 0) return;
+  const p = presenceState();
+  const prevSeen = p.lastSeen[camera] ?? 0;
+  p.lastSeen[camera] = Date.now();
+  savePresence(p);
+  if (before > 0) return; // still the same people
+  if (!settings?.vision.allowed || !settings.cameras.some((c) => c.external_id === camera)) return;
+  if (Date.now() - (lastSent.get(camera) ?? 0) < 60_000) return;
+  lastSent.set(camera, Date.now());
+  void localSighting(camera, prevSeen).catch((e) => log("local sighting failed:", e.message));
+}
+
+async function localSighting(camera, prevSeen) {
+  const detectedAt = Date.now();
+  const ms = motionStartAt.get(camera);
+  const motionAt = ms && detectedAt - ms < 60_000 ? ms : detectedAt;
+  const sec = (x) => (x / 1000).toFixed(1);
+  try {
+    const r = await cloudQuick("presence_local", { camera, at: new Date(detectedAt).toISOString(), speak_now: true }, 6_000);
+    log(`trace local: motion->person ${sec(detectedAt - motionAt)}s, server ${sec(Date.now() - detectedAt)}s (rules ${sec(r.rules_ms ?? 0)}s)${r.arrival ? ", arrival" : ""}`);
+    if (r.announcements?.length) {
+      await speakAll(r.announcements);
+      log(`trace local: motion->spoken ${sec(Date.now() - motionAt)}s`);
+    }
+  } catch (e) {
+    // Ojas's server can't be reached: greet from the saved greetings, with the same arrival rule.
+    log(`server unreachable (${e.message}); using a saved greeting if one fits`);
+    await offlineGreeting(prevSeen, motionAt);
+  }
+}
+
+async function offlineGreeting(prevSeen, motionAt) {
+  if (!settings || settings.announcements.paused) return;
+  if (prevSeen && Date.now() - prevSeen < ARRIVAL_GAP_MS) return log("offline: not an arrival (someone was seen in the last 30 minutes)");
+  const t = localClock();
+  const { quiet_start, quiet_end } = settings.announcements;
+  if (quiet_start && quiet_end && between(t, quiet_start, quiet_end)) return log("offline: quiet hours");
+  const g = (settings.greetings ?? []).find((x) => between(t, x.from, x.to));
+  if (!g) return log("offline: no greeting for this time of day");
+  const p = presenceState();
+  const key = `${localDay()}:${g.from}`;
+  if (p.spoken?.[key]) return log("offline: this greeting was already spoken today");
+  p.spoken = { [key]: true }; // only today's matters
+  savePresence(p);
+  try {
+    await speak(settings.announcements.provider, settings.speakers, g.text, g.lang);
+    log(`spoke (saved greeting, server offline): ${g.text}`);
+    log(`trace local-offline: motion->spoken ${((Date.now() - motionAt) / 1000).toFixed(1)}s`);
+  } catch (e) {
+    log("offline speak failed:", e.message);
+  }
+}
+
+/** A cloud call with a short time limit (someone is standing there waiting for the greeting). */
+async function cloudQuick(action, body, ms) {
+  if (process.env.SIMULATE_SERVER_DOWN === "1") throw new Error("simulated: server unreachable");
+  return await Promise.race([cloud(action, body), sleep(ms).then(() => { throw new Error(`no answer in ${ms / 1000} s`); })]);
+}
+
 function startMqtt() {
   mqttClient = mqtt.connect(env("MQTT_URL", "mqtt://mqtt:1883"), { reconnectPeriod: 5000, clientId: `ojas-hub-${Math.random().toString(16).slice(2, 8)}` });
-  mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe("frigate/+/motion"); applyRuntimeSwitches(); });
+  mqttClient.on("connect", () => { log("MQTT connected"); mqttClient.subscribe(["frigate/+/motion", "frigate/+/person"]); applyRuntimeSwitches(); });
   mqttClient.on("error", (e) => log("MQTT error", e.message));
   mqttClient.on("message", (topic, payload) => {
+    const pm = topic.match(/^frigate\/([^/]+)\/person$/);
+    if (pm) { onPersonCount(pm[1], Number(payload.toString()) || 0); return; }
     const m = topic.match(/^frigate\/([^/]+)\/motion$/);
     if (m) motionOn.set(m[1], payload.toString() === "ON");
     if (m && payload.toString() !== "ON") motionOffAt.set(m[1], Date.now());
@@ -457,7 +539,8 @@ function startMqtt() {
       const prev = lastCheck.get(m[1]);
       if (fresh && prev && !prev.people) lastCheck.set(m[1], { ...prev, empties: 0 });
       const motionAt = Date.now();
-      setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt, fresh }), 1000);
+      motionStartAt.set(m[1], motionAt);
+      if (!LOCAL_DETECT) setTimeout(() => void presenceCheck(m[1], { source: "motion-start", motionAt, fresh }), 1000);
     }
   });
 }
@@ -465,7 +548,7 @@ function startMqtt() {
 /** Frigate sends "motion ON" only when movement starts. If it never stops (TV, lights), check the
  *  recordings' motion scores instead, so people walking in are still noticed. */
 async function motionOnce() {
-  if (!settings?.scene_ai || !settings.vision.allowed) return;
+  if (LOCAL_DETECT || !settings?.scene_ai || !settings.vision.allowed) return;
   const now = Math.floor(Date.now() / 1000);
   for (const c of settings.cameras) {
     const res = await fetch(`${FRIGATE}/api/${c.external_id}/recordings?after=${now - 30}&before=${now}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);

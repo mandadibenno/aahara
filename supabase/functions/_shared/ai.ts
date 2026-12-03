@@ -94,11 +94,56 @@ export interface StructuredRequest<S extends z.ZodType> {
   maxTokens?: number;
   /** Quick, time-critical calls (camera checks): fast Gemini models only, give up within ~30 s. */
   fast?: boolean;
+  /** Someone is waiting: give Gemini at most this long (ms) before using the backup or failing. */
+  timeoutMs?: number;
+}
+
+/** Optional backup when Gemini is busy or down: Claude Haiku, only if ANTHROPIC_API_KEY is set on the server. */
+export const backupModel = () => Deno.env.get("AI_BACKUP_MODEL") || "claude-haiku-5-5";
+export const backupAvailable = () => aiProvider() === "gemini" && !!Deno.env.get("ANTHROPIC_API_KEY");
+const BACKUP_TIMEOUT_MS = 25_000;
+
+/** Gemini didn't answer (busy, rate-limited, down or too slow), as opposed to refusing or a bad request. */
+export function geminiUnavailable(e: unknown): boolean {
+  if (e instanceof GeminiError) return [0, 404, 429, 500, 502, 503, 504].includes(e.status);
+  return e instanceof HttpError && ["ai_busy", "ai_timeout", "ai_rate_limit", "ai_connection"].includes(String((e as { code?: string }).code ?? ""));
+}
+
+/** The backup call: Claude Haiku with structured output, low effort, a short time limit and no retries. */
+async function structuredBackup<S extends z.ZodType>(r: StructuredRequest<S>): Promise<{ data: z.infer<S>; model: string }> {
+  const model = backupModel();
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: "text", text: r.system }];
+  if (r.context) system.push({ type: "text", text: r.context });
+  let res;
+  try {
+    res = await anthropic().beta.messages.parse({
+      model,
+      max_tokens: Math.min(r.maxTokens ?? 8000, 8000),
+      thinking: { type: "adaptive" },
+      output_config: { effort: "low", format: betaZodOutputFormat(r.schema) },
+      system,
+      messages: [{ role: "user", content: r.content }],
+    }, { timeout: BACKUP_TIMEOUT_MS, maxRetries: 0 });
+  } catch (e) {
+    throw toHttpError(e);
+  }
+  await recordUsage(r.admin, r.billTo, r.task, res.model ?? model, res.usage);
+  if (res.stop_reason === "refusal") throw new HttpError(422, "The AI declined this request. Try rephrasing, or ask your doctor directly.", "ai_refusal");
+  if (!res.parsed_output) throw new HttpError(502, "The AI returned an unexpected format. Please try again.", "ai_format");
+  return { data: res.parsed_output as z.infer<S>, model: res.model ?? model };
 }
 
 /** One structured-output call. Throws HttpError with a user-facing message on refusal or malformed output. */
 export async function structured<S extends z.ZodType>(r: StructuredRequest<S>): Promise<{ data: z.infer<S>; model: string }> {
-  if (aiProvider() === "gemini") return structuredGemini(r);
+  if (aiProvider() === "gemini") {
+    try {
+      return await structuredGemini(r);
+    } catch (e) {
+      if (!backupAvailable() || !geminiUnavailable(e)) throw toHttpError(e);
+      console.error("gemini unavailable, using backup", r.task, e instanceof Error ? e.message : e);
+      return await structuredBackup(r);
+    }
+  }
   const model = aiModel();
   const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: "text", text: r.system, cache_control: { type: "ephemeral" } }];
   if (r.context) system.push({ type: "text", text: r.context });
@@ -148,8 +193,9 @@ async function structuredGemini<S extends z.ZodType>(r: StructuredRequest<S>): P
   for (let attempt = 0; attempt < 2; attempt++) {
     let res;
     try {
-      res = await generate(body, r.fast ? { models: geminiFastModels(), quick: true } : undefined);
+      res = await generate(body, r.fast ? { models: geminiFastModels(), quick: true, deadlineMs: r.timeoutMs } : r.timeoutMs ? { deadlineMs: r.timeoutMs } : undefined);
     } catch (e) {
+      if (geminiUnavailable(e)) throw e; // lets structured() switch to the backup
       throw toHttpError(e);
     }
     const { data, model } = res;

@@ -1,6 +1,6 @@
 // Calls to Supabase Edge Functions. All AI work and privileged actions run
 // server-side; the browser only sends the user's own session token.
-import { FunctionsHttpError } from "@supabase/supabase-js";
+import { FunctionRegion, FunctionsHttpError } from "@supabase/supabase-js";
 import { config } from "../env.ts";
 import { supabase } from "./supabase.ts";
 
@@ -10,8 +10,11 @@ export class ApiError extends Error {
   }
 }
 
+// The database lives in Sydney; running functions there cuts each request by ~0.5-4 s.
+const REGION = FunctionRegion.ApSoutheast2;
+
 export async function callFunction<T>(name: string, body: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke(name, { body });
+  const { data, error } = await supabase.functions.invoke(name, { body, region: REGION });
   if (error) {
     if (error instanceof FunctionsHttpError) {
       let payload: { error?: string; code?: string } = {};
@@ -39,7 +42,7 @@ export async function streamAssistant(message: string, conversationId: string | 
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new ApiError("Please sign in again.");
-  const res = await fetch(`${config.supabaseUrl}/functions/v1/assistant`, {
+  const res = await fetch(`${config.supabaseUrl}/functions/v1/assistant?forceFunctionRegion=${REGION}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, apikey: config.supabaseKey },
     body: JSON.stringify({ message, conversation_id: conversationId }),

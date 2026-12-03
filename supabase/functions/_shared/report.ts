@@ -104,6 +104,7 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
     const { data: r, model } = await structured({
       admin: a,
       task: "analyze_document",
+      timeoutMs: 60_000,
       billTo: [userId],
       system: REPORT_SYSTEM,
       content: [fileBlock, { type: "text", text: about }],

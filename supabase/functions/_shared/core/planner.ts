@@ -286,3 +286,14 @@ export function groceryTotals(plans: DayPlan[], foods: Map<string, FoodLike>): {
     .map(([food_key, amount]) => ({ food_key, amount: Math.round(amount), unit: foods.get(food_key)?.unit ?? "g" }))
     .sort((a, b) => b.amount - a.amount);
 }
+
+/** How much to buy, rounded to shop sizes (+10% for fresh produce). Shared by the app and the server. */
+export function buyText(f: FoodLike, amount: number): string {
+  const fresh = f.category === "vegetable" || f.category === "leafy" || f.category === "fruit";
+  const q = amount * (fresh ? 1.1 : 1);
+  if (f.unit === "pc") return `${Math.ceil(q)} ${f.key === "egg" ? "eggs" : "pcs"}`;
+  if (f.unit === "ml") return `${Math.ceil(q / 250) * 0.25} L`;
+  if (f.category === "fat") return `${Math.ceil(q / 0.92 / 50) * 50} ml`;
+  if (q >= 1000) return `${Math.ceil(q / 250) * 0.25} kg`;
+  return `${Math.max(50, Math.ceil(q / 50) * 50)} g`;
+}

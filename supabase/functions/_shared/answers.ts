@@ -5,6 +5,8 @@ import { durationText, parseQuestion, speakerSafe } from "./core/automation.ts";
 import type { Intent } from "./core/automation.ts";
 import { addDays, localDate, weekStart, zonedToUtc } from "./core/time.ts";
 import { structured } from "./ai.ts";
+import { matchDataQuestion } from "./core/dataAnswers.ts";
+import { answerIntent } from "./dataAnswers.ts";
 import { hasConsent } from "./supabase.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -22,6 +24,13 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
   const { intent, range } = parseQuestion(question);
   const { data: prof } = await a.from("profiles").select("display_name, timezone").eq("id", userId).single();
   const tz = prof?.timezone ?? "Asia/Kolkata";
+  // Meals, cooking steps, prep, groceries and reminders come straight from saved data (no AI).
+  const lookup = matchDataQuestion(question);
+  if (lookup && !(opts.forSpeaker && lookup.kind === "reminders")) {
+    const text = await answerIntent(a, userId, lookup, tz);
+    const now = new Date().toISOString();
+    return { intent, range: { from: now, to: now, label: "saved data" }, confirmed: text.split("\n"), interpretation: null, speech: opts.forSpeaker ? text.split("\n").filter((s) => speakerSafe(s).ok).join(" ").replace(/^- /gm, "").slice(0, 900) : text };
+  }
   const today = localDate(new Date(), tz);
   const fromDate = range === "today" ? today : range === "week" ? weekStart(today) : `${today.slice(0, 8)}01`;
   const from = zonedToUtc(fromDate, "00:00", tz).toISOString();
@@ -113,7 +122,7 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
       const { data } = await structured({
         admin: a, task: "context_summary", billTo: [userId],
         system: "Given only these recorded facts, write one encouraging sentence (max 30 words) noticing a pattern or suggesting one small next step. Do not add any event, number or detail that is not in the facts. No medical advice.",
-        content: confirmed.join("\n"), schema: Interp, effort: "low", maxTokens: 1500,
+        content: confirmed.join("\n"), schema: Interp, effort: "low", maxTokens: 1500, timeoutMs: 8_000,
       });
       interpretation = data.interpretation.trim().slice(0, 240) || null;
     } catch { /* facts alone are fine */ }

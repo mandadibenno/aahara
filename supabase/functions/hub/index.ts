@@ -6,7 +6,9 @@ import { HttpError, json, randomToken, readJson, serve, sha256Hex } from "../_sh
 import { adminClient, hasConsent } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { handleEvent } from "../_shared/context.ts";
-import { isArrival } from "../_shared/core/automation.ts";
+import { cameraGreeting, isArrival } from "../_shared/core/automation.ts";
+import type { Purpose } from "../_shared/core/automation.ts";
+import { currentPlan } from "../_shared/plans.ts";
 import { describeSnapshot } from "../_shared/scene.ts";
 import { claimAnnouncements, CLOUD_VOICE, speakNowIfCloud } from "../_shared/voice.ts";
 import { localDate, zonedToUtc } from "../_shared/core/time.ts";
@@ -41,6 +43,52 @@ async function members(a: Admin, hub: Hub): Promise<string[]> {
   if (!hub.household_id) return [hub.owner_id];
   const { data } = await a.from("household_members").select("user_id").eq("household_id", hub.household_id);
   return [...new Set([hub.owner_id, ...(data ?? []).map((m) => m.user_id)])];
+}
+
+/** A person seen on an approved camera: record it, and on an arrival run everyone's rules (greeting).
+ *  Returns the greeting claimed for the hub to speak now (when it asked for that). */
+async function sighting(a: Admin, h: Hub, cam: { id: string; room: string | null }, at: string, activity: string | null, source: string, speakNow: boolean) {
+  const zone = (cam.room || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40) || null;
+  // Greet only someone arriving: nobody seen in this room for the last half hour.
+  const { data: last } = await a.from("home_events").select("started_at").eq("hub_id", h.id).eq("camera_id", cam.id).eq("label", "person")
+    .lt("started_at", at).order("started_at", { ascending: false }).limit(1).maybeSingle();
+  const arrival = isArrival(last?.started_at ?? null, at);
+  await a.from("home_events").upsert({
+    hub_id: h.id, camera_id: cam.id, external_id: `${source}-${cam.id}-${at.slice(0, 16)}`, label: "person",
+    activity, zone, score: null, started_at: at, ended_at: null, person_user_id: null,
+  }, { onConflict: "hub_id,external_id" });
+  // Everyone's rules at once (the greeting is de-duplicated per household).
+  if (arrival) await Promise.all((await members(a, h)).map((uid) => handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined })));
+  if (arrival) await speakNowIfCloud(a, h);
+  // Hand the greeting straight back so the hub speaks now, instead of on its next collection.
+  const announcements = arrival && speakNow && h.alexa_provider !== CLOUD_VOICE ? await claimAnnouncements(a, h) : [];
+  return { arrival, announcements };
+}
+
+/** Greetings the hub keeps on the laptop and speaks by itself if Ojas's server can't be reached:
+ *  the owner's camera greeting rules (time window + wording with today's meals). No health details. */
+async function savedGreetings(a: Admin, h: Hub): Promise<{ from: string; to: string; text: string; lang: string }[]> {
+  const { data: rules } = await a.from("automation_rules").select("trigger, conditions, actions").eq("user_id", h.owner_id).eq("enabled", true).eq("trigger->>event", "camera.person");
+  if (!rules?.length) return [];
+  const [{ data: prof }, { data: uc }] = await Promise.all([
+    a.from("profiles").select("timezone").eq("id", h.owner_id).maybeSingle(),
+    a.from("user_context").select("voice_language").eq("user_id", h.owner_id).maybeSingle(),
+  ]);
+  const lang = (uc?.voice_language ?? "en") as "en" | "hi";
+  const plan = await currentPlan(a, h.owner_id, localDate(new Date(), prof?.timezone ?? "Asia/Kolkata"));
+  const meal = (slot: string) => plan?.content.meals.find((m) => m.slot === slot)?.title;
+  const out: { from: string; to: string; text: string; lang: string }[] = [];
+  for (const r of rules) {
+    const say = (r.actions as { type: string; purpose: Purpose; text?: string }[]).find((x) => x.type === "announce");
+    if (!say) continue;
+    const win = (r.conditions as { type: string; from?: string; to?: string }[] ?? []).find((c) => c.type === "time_between");
+    const extra: Record<string, string> = {};
+    if (say.purpose === "morning_greeting" && meal("breakfast")) extra.breakfast = meal("breakfast")!;
+    if (say.purpose === "welcome_home" && meal("dinner")) extra.dinner = meal("dinner")!;
+    const text = say.text || cameraGreeting(say.purpose, lang, extra, new Date().toISOString());
+    out.push({ from: win?.from ?? "00:00", to: win?.to ?? "23:59", text: text.slice(0, 300), lang });
+  }
+  return out;
 }
 
 /** Household members who opted in to face recognition, with the first name used in Frigate's face library. */
@@ -129,6 +177,7 @@ serve(async (req) => {
         // Face recognition runs only in Frigate on the laptop, only for members who opted in.
         faces: { enabled: h.face_recognition && vision.allowed && !h.vision_paused, members: (await faceMembers(a, h)).map((m) => m.name) },
         scene_ai: h.scene_ai,
+        greetings: await savedGreetings(a, h).catch(() => []),
       });
     }
 
@@ -201,6 +250,18 @@ serve(async (req) => {
       }
     }
 
+    case "presence_local": {
+      // The laptop's own person detector saw someone (no image leaves the laptop, no AI call here).
+      const vision = await visionAllowed(a, h);
+      if (!vision.allowed || h.vision_paused) return json(req, { arrival: false, reason: "camera detection is paused or not consented" });
+      const { data: cam } = await a.from("hub_devices").select("id, room, enabled, approved_area").eq("hub_id", h.id).eq("kind", "camera").eq("external_id", String(body.camera ?? "")).maybeSingle();
+      if (!cam?.enabled || !cam.approved_area) return json(req, { arrival: false, reason: "camera not approved" });
+      const t0 = Date.now();
+      const at = body.at && !Number.isNaN(Date.parse(body.at)) && Math.abs(Date.now() - Date.parse(body.at)) < 10 * 60_000 ? new Date(body.at).toISOString() : new Date().toISOString();
+      const r = await sighting(a, h, cam, at, null, "local", body.speak_now === true);
+      return json(req, { ...r, rules_ms: Date.now() - t0 });
+    }
+
     case "presence_image": {
       // Motion on a camera: Gemini says whether someone is there. Replaces on-laptop object detection.
       // The image is dropped after the call; only "person, living room, 19:42" (and an activity) is kept.
@@ -217,25 +278,10 @@ serve(async (req) => {
       const t0 = Date.now();
       const r = await describeSnapshot(a, h.owner_id, img, body.mime === "image/png" ? "image/png" : "image/jpeg", []);
       const geminiMs = Date.now() - t0;
-      let arrival = false;
-      if (r.people > 0) {
-        const at = body.at && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at).toISOString() : new Date().toISOString();
-        const zone = (cam.room || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40) || null;
-        // Greet only someone arriving: nobody seen in this room for the last half hour.
-        const { data: last } = await a.from("home_events").select("started_at").eq("hub_id", h.id).eq("camera_id", cam.id).eq("label", "person")
-          .lt("started_at", at).order("started_at", { ascending: false }).limit(1).maybeSingle();
-        arrival = isArrival(last?.started_at ?? null, at);
-        await a.from("home_events").upsert({
-          hub_id: h.id, camera_id: cam.id, external_id: `gemini-${cam.id}-${at.slice(0, 16)}`, label: "person",
-          activity: r.activities[0]?.slice(0, 40) ?? null, zone, score: null, started_at: at, ended_at: null, person_user_id: null,
-        }, { onConflict: "hub_id,external_id" });
-        // Everyone's rules at once (the greeting is de-duplicated per household).
-        if (arrival) await Promise.all((await members(a, h)).map((uid) => handleEvent(a, uid, { type: "camera.person", at, zone: zone ?? undefined })));
-      }
-      // Hand the greeting straight back so the hub speaks now, instead of on its next collection.
-      // Only for hubs that ask (older hubs would never speak a message claimed here).
-      if (arrival) await speakNowIfCloud(a, h);
-      const announcements = arrival && body.speak_now === true && h.alexa_provider !== CLOUD_VOICE ? await claimAnnouncements(a, h) : [];
+      const at = body.at && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at).toISOString() : new Date().toISOString();
+      const { arrival, announcements } = r.people > 0
+        ? await sighting(a, h, cam, at, r.activities[0]?.slice(0, 40) ?? null, "gemini", body.speak_now === true)
+        : { arrival: false, announcements: [] };
       // Timings let the hub log where a slow greeting spent its time.
       return json(req, { people: r.people, description: r.description, arrival, announcements, checks_today: (usedToday ?? 0) + 1, gemini_ms: geminiMs, rules_ms: Date.now() - t0 - geminiMs });
     }

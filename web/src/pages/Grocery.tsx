@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, Share2 } from "lucide-react";
 import { addDays } from "@core/time.ts";
-import { groceryTotals } from "@core/planner.ts";
+import { buyText, groceryTotals } from "@core/planner.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import { usePlans, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
@@ -21,15 +21,7 @@ const AISLES: Record<string, string> = {
 };
 const ORDER = ["Vegetables", "Fruit", "Dairy & eggs", "Chicken, meat & fish", "Dals & legumes", "Grains & millets", "Nuts, oils & pantry", "Other"];
 
-export function buyText(f: FoodLike, amount: number): string {
-  const fresh = f.category === "vegetable" || f.category === "leafy" || f.category === "fruit";
-  const q = amount * (fresh ? 1.1 : 1);
-  if (f.unit === "pc") return `${Math.ceil(q)} ${f.key === "egg" ? "eggs" : "pcs"}`;
-  if (f.unit === "ml") return `${Math.ceil(q / 250) * 0.25} L`;
-  if (f.category === "fat") return `${Math.ceil(q / 0.92 / 50) * 50} ml`;
-  if (q >= 1000) return `${Math.ceil(q / 250) * 0.25} kg`;
-  return `${Math.max(50, Math.ceil(q / 50) * 50)} g`;
-}
+export { buyText };
 
 interface Item { key: string; name: string; buy: string; aisle: string }
 

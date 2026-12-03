@@ -2,7 +2,9 @@
 // long-term memory. Streams the reply as Server-Sent Events.
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { aiModel, aiProvider, anthropic, checkBudget, geminiThinking, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
+import { aiModel, aiProvider, anthropic, backupAvailable, backupModel, checkBudget, geminiThinking, geminiUnavailable, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
+import { matchDataQuestion } from "../_shared/core/dataAnswers.ts";
+import { answerIntent, offlineSnapshot } from "../_shared/dataAnswers.ts";
 import { BLOCKED, generateStream, jsonSchema, systemInstruction, usageOf } from "../_shared/gemini.ts";
 import type { Content, Part } from "../_shared/gemini.ts";
 import type { Effort } from "../_shared/ai.ts";
@@ -50,6 +52,8 @@ const lookTool: Anthropic.Beta.BetaTool = {
   description: "Take one snapshot from the home camera and get a short text description of what is happening there right now. Use when the user asks what's happening at home now, or to look at or check the house.",
   input_schema: { type: "object", properties: {}, additionalProperties: false },
 };
+/** Chat waits at most this long for Gemini to start answering (all models together) before the backup. */
+const CHAT_START_MS = 10_000;
 const MemoryInput = z.object({ kind: z.enum(["preference", "habit", "fact", "goal", "feedback", "health"]), content: z.string().min(3).max(500) });
 
 /** What the home hub's camera AI detected (labels and times only) plus mode and places today. */
@@ -96,11 +100,14 @@ serve(async (req) => {
   const text = body.message?.trim() ?? "";
   if (!text) throw new HttpError(400, "Type a message.");
   if (text.length > 4000) throw new HttpError(413, "Please keep messages under 4,000 characters.");
+  // Questions about saved meals, groceries and reminders are answered from the data: no AI, so they
+  // work when Gemini is busy, and need no AI consent or budget.
+  const lookup = matchDataQuestion(text);
   // Everything before the AI call runs side by side: done one after another, these lookups
   // added a second or more before the first word.
   const [, , { data: prof }] = await Promise.all([
-    requireConsent(a, user.id, ["ai_processing"]),
-    checkBudget(a, user.id),
+    lookup ? null : requireConsent(a, user.id, ["ai_processing"]),
+    lookup ? null : checkBudget(a, user.id),
     a.from("profiles").select("timezone").eq("id", user.id).single(),
   ]);
   const tz = prof?.timezone ?? "Asia/Kolkata";
@@ -125,6 +132,20 @@ serve(async (req) => {
     await a.from("ai_messages").insert({ conversation_id: id, user_id: user.id, role: "user", content: text });
     return { id: id as string, history };
   })();
+  const encoder = new TextEncoder();
+  const sse = (obj: unknown) => encoder.encode(`data: ${JSON.stringify(obj)}
+
+`);
+  if (lookup) {
+    const [{ id }, reply] = await Promise.all([conversation, answerIntent(a, user.id, lookup, tz, now)]);
+    await Promise.all([
+      a.from("ai_messages").insert({ conversation_id: id, user_id: user.id, role: "assistant", content: reply }),
+      a.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", id),
+    ]);
+    const body = new Blob([sse({ type: "text", text: reply }), sse({ type: "source", text: "From your saved data" }), sse({ type: "done", conversation_id: id })]);
+    return new Response(body.stream(), { headers: { ...corsHeaders(req), "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Conversation-Id": id } });
+  }
+
   const planFor = (date: string) =>
     a.from("meal_plans").select("content").contains("member_ids", [user.id]).eq("plan_date", date).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const [{ id: conversationId, history }, ctx, { data: todayLogs }, { data: plan }, { data: nextPlan }, home] = await Promise.all([
@@ -156,9 +177,7 @@ serve(async (req) => {
     { type: "text", text: ASSISTANT_SYSTEM, cache_control: { type: "ephemeral" } },
     { type: "text", text: `About the user:\n${context}` },
   ];
-  const model = aiModel();
   const effort = (Deno.env.get("AI_EFFORT_CHAT") as Effort) || "medium";
-  const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -170,8 +189,54 @@ serve(async (req) => {
         reply += t;
         send({ type: "text", text: t });
       };
+      /** Claude: the main model when AI_PROVIDER is anthropic, or Haiku as the backup when Gemini is down. */
+      async function claude(model: string, backup: boolean) {
+          let turn = messages;
+          for (let i = 0; i < 3; i++) {
+            const s = anthropic().beta.messages.stream({
+              model,
+              max_tokens: 8000,
+              // The backup (Haiku) has no server-side fallback and answers at low effort, quickly.
+              ...(backup ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+              thinking: { type: "adaptive" },
+              output_config: { effort: backup ? "low" : effort },
+              system,
+              tools: [rememberTool, lookTool],
+              messages: turn,
+            }, backup ? { timeout: 25_000, maxRetries: 0 } : undefined);
+            s.on("text", (delta) => {
+              reply += delta;
+              send({ type: "text", text: delta });
+            });
+            const msg = await s.finalMessage();
+            await recordUsage(a, [user.id], "assistant", msg.model ?? model, msg.usage);
+            if (msg.stop_reason === "refusal") {
+              refuse();
+              break;
+            }
+            const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+            if (msg.stop_reason !== "tool_use" || !uses.length) break;
+            const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+            for (const u of uses) {
+              if (u.name === "look_home") {
+                send({ type: "status", text: "Looking at the home camera…" });
+                const look = await lookHome(a, user.id);
+                results.push({ type: "tool_result", tool_use_id: u.id, content: look.ok ? `${look.text} (at ${look.at})` : look.text, is_error: !look.ok });
+                continue;
+              }
+              const parsed = MemoryInput.safeParse(u.input);
+              if (parsed.success) memories.push(parsed.data);
+              results.push(parsed.success
+                ? { type: "tool_result", tool_use_id: u.id, content: "Saved." }
+                : { type: "tool_result", tool_use_id: u.id, content: "Invalid input; nothing saved.", is_error: true });
+            }
+            if (reply.trim()) break; // the answer is already written
+            turn = [...turn, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: "user", content: results }];
+          }
+      }
       try {
         if (aiProvider() === "gemini") {
+          try {
           // Gemini: same loop, with Gemini's content and function-call shapes.
           let turn: Content[] = messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content) }] }));
           for (let i = 0; i < 3; i++) {
@@ -193,7 +258,7 @@ ${context}`,
                   ],
                 }],
                 generationConfig: { maxOutputTokens: 8000, ...geminiThinking(effort) },
-              })
+              }, { deadlineMs: CHAT_START_MS })
             ) {
               usedModel = chunk.model;
               if (chunk.usageMetadata) usage = chunk.usageMetadata;
@@ -237,49 +302,26 @@ ${context}`,
             if (reply.trim()) break;
             turn = [...turn, { role: "model", parts: modelParts }, { role: "user", parts: responses }];
           }
-        } else {
-          let turn = messages;
-          for (let i = 0; i < 3; i++) {
-            const s = anthropic().beta.messages.stream({
-              model,
-              max_tokens: 8000,
-              betas: ["server-side-fallback-2026-07-01"],
-              fallbacks: "default",
-              thinking: { type: "adaptive" },
-              output_config: { effort },
-              system,
-              tools: [rememberTool, lookTool],
-              messages: turn,
-            });
-            s.on("text", (delta) => {
-              reply += delta;
-              send({ type: "text", text: delta });
-            });
-            const msg = await s.finalMessage();
-            await recordUsage(a, [user.id], "assistant", msg.model ?? model, msg.usage);
-            if (msg.stop_reason === "refusal") {
-              refuse();
-              break;
+          } catch (e) {
+            // Gemini busy, down or too slow to start, and nothing written yet: use the backup, or say so plainly.
+            if (reply.trim() || !geminiUnavailable(e)) throw e;
+            if (backupAvailable()) {
+              send({ type: "status", text: "Gemini is busy, asking the backup AI…" });
+              await claude(backupModel(), true);
+            } else {
+              const snap = await offlineSnapshot(a, user.id, tz).catch(() => "");
+              const t = `The AI is busy right now, so I can't answer that one. Please try again in a minute.${snap ? `
+
+${snap}` : ""}
+
+Questions about your meals, cooking steps, groceries and reminders still work: try "What's for dinner?" or "What's on my grocery list?"`;
+              reply += t;
+              send({ type: "text", text: t });
+              send({ type: "source", text: "From your saved data" });
             }
-            const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-            if (msg.stop_reason !== "tool_use" || !uses.length) break;
-            const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
-            for (const u of uses) {
-              if (u.name === "look_home") {
-                send({ type: "status", text: "Looking at the home camera…" });
-                const look = await lookHome(a, user.id);
-                results.push({ type: "tool_result", tool_use_id: u.id, content: look.ok ? `${look.text} (at ${look.at})` : look.text, is_error: !look.ok });
-                continue;
-              }
-              const parsed = MemoryInput.safeParse(u.input);
-              if (parsed.success) memories.push(parsed.data);
-              results.push(parsed.success
-                ? { type: "tool_result", tool_use_id: u.id, content: "Saved." }
-                : { type: "tool_result", tool_use_id: u.id, content: "Invalid input; nothing saved.", is_error: true });
-            }
-            if (reply.trim()) break; // the answer is already written
-            turn = [...turn, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: "user", content: results }];
           }
+        } else {
+          await claude(aiModel(), false);
         }
         if (reply.trim()) {
           await a.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "assistant", content: reply.slice(0, 20000) });

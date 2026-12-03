@@ -56,3 +56,12 @@ npx supabase secrets set AI_PROVIDER=gemini GEMINI_API_KEY=<key from https://ais
 - Thinking level follows the same effort settings for Gemini 3+ models.
 - **Privacy:** on Gemini's free tier, Google may use submitted content to improve its products, and human reviewers may read it. The in-app consent text says so. For medical reports, a paid tier (or Claude) gives stronger data terms.
 - To switch back to Claude: `npx supabase secrets set AI_PROVIDER=anthropic ANTHROPIC_API_KEY=<key>`.
+
+## When Gemini is busy or down
+
+- **No AI needed:** questions about saved meals ("What's for dinner?", "How do I cook lunch?", "What should I soak tonight?"), the grocery list and reminders are answered from the database in the chat, in Connected → Overview and on Alexa. The same applies to the Alexa morning and evening updates and the welcome-home greeting.
+- **Short time limits:** chat waits up to 10 s for Gemini to start answering, food logging 20 s, short summaries 8 s, and report analysis 60 s. After that the user gets a clear "the AI is busy" message, and the chat also shows the next meal and reminder from saved data.
+- **Optional Claude Haiku backup:** if `ANTHROPIC_API_KEY` is set while `AI_PROVIDER=gemini`, requests that fail because Gemini is busy, rate-limited or unreachable are retried once on Claude Haiku (`claude-haiku-5-5`; change it with `AI_BACKUP_MODEL`). Set the key yourself; it stays a server secret:
+  `npx supabase secrets set ANTHROPIC_API_KEY=<your key>`
+  Without the key, the backup is skipped.
+- **Testing:** `GEMINI_SIMULATE=down` (or `slow`) makes the Gemini client fail without calling Google. Use it only on local copies (`supabase/functions/_dev/serve-one.ts`), not on the live server.

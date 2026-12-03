@@ -80,7 +80,10 @@ export interface GenResponse {
 const RETRY_NEXT = new Set([404, 429, 500, 503]);
 
 /** POSTs to each model in turn until one accepts the request. Returns the open Response. */
-type PostOptions = { models?: string[]; quick?: boolean };
+type PostOptions = { models?: string[]; quick?: boolean; /** total time to find a model that answers */ deadlineMs?: number };
+/** Test switch (server secret GEMINI_SIMULATE): "down" = every call fails at once, "slow" = no answer
+ *  until the time limit. Used to check that Ojas keeps working when Gemini is unavailable. */
+const simulate = () => (Deno.env.get("GEMINI_SIMULATE") ?? "").trim().toLowerCase();
 /** How long a streamed reply may take to start, and how long it may then go silent. */
 export const STREAM_START_MS = 20_000;
 export const STREAM_IDLE_MS = 30_000;
@@ -91,9 +94,10 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
   // Time budget for finding a model that answers. Background jobs are stopped by the platform after
   // about 150 s, so a plan attempt must fail cleanly (and be retried) well before that.
   const stream = method === "streamGenerateContent";
-  const deadline = Date.now() + (opts.quick ? 25_000 : 70_000);
+  const budget = opts.deadlineMs ?? (opts.quick ? 25_000 : 70_000);
+  const deadline = Date.now() + budget;
   // Two rounds: if every model was busy (500/503), wait a moment and try the list once more.
-  for (let round = 0; round < (opts.quick ? 1 : 2); round++) {
+  for (let round = 0; round < (opts.quick || budget < 30_000 ? 1 : 2); round++) {
   if (round === 1) {
     if (!last || ![500, 503].includes(last.status) || Date.now() > deadline - 10_000) break;
     await new Promise((r) => setTimeout(r, 2500));
@@ -106,7 +110,11 @@ async function post(method: "generateContent" | "streamGenerateContent", body: u
     // A stream must START within STREAM_START_MS (a busy model can sit silent for minutes while the
     // next one would answer at once); once started, generateStream watches for it going quiet.
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), stream ? STREAM_START_MS : Math.min(remaining, opts.quick ? 20_000 : 60_000));
+    const limit = stream ? Math.min(STREAM_START_MS, remaining) : Math.min(remaining, opts.quick ? 20_000 : 60_000);
+    const sim = simulate();
+    if (sim === "down") { last = new GeminiError(503, `${model}: simulated outage`); continue; }
+    if (sim === "slow") { await new Promise((r) => setTimeout(r, limit)); last = new GeminiError(0, `${model}: no answer in time (simulated)`); continue; }
+    const timer = setTimeout(() => ctrl.abort(), limit);
     try {
       res = await fetch(url, {
         method: "POST",
@@ -147,8 +155,8 @@ export async function generate(body: Record<string, unknown>, opts?: PostOptions
 }
 
 /** Streams a generateContent call; yields each SSE chunk. */
-export async function* generateStream(body: Record<string, unknown>): AsyncGenerator<GenResponse & { model: string }> {
-  const { res, model, abort } = await post("streamGenerateContent", body);
+export async function* generateStream(body: Record<string, unknown>, opts?: PostOptions): AsyncGenerator<GenResponse & { model: string }> {
+  const { res, model, abort } = await post("streamGenerateContent", body, opts);
   if (!res.body) return;
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";

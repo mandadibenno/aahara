@@ -69,13 +69,16 @@ Frigate needs a local video stream (RTSP, H.264 or H.265). Add cameras on the la
 
 **Privacy:**
 - **Consent:** camera AI runs only when every household member has agreed in the app.
-- **No AI on the laptop:** Frigate records and notices motion (a cheap pixel comparison). On motion, with **Gemini camera AI** on, one snapshot (about every 45 seconds while there is movement, at most 300 a day) goes to Gemini, which says whether someone is there. Only the label and time are kept.
+- **Person detection on the laptop:** with camera AI on, Frigate runs a small person detector on the CPU (5 frames a second at 640×360, about 10 ms each). It only answers "is a person there", never who. No image leaves the laptop for presence; the hub sends "someone, living room" and the time. Set `LOCAL_DETECT=0` in `hub/.env` to go back to sending a snapshot to Gemini on motion instead (about every 45 seconds while there is movement, at most 300 a day).
+- **Welcome-home greeting:** after nobody has been seen for 30 minutes, the next person seen gets the saved greeting on the Echo, usually about 1 second after detection. The hub also keeps today's greeting on the laptop, so if the Ojas server can't be reached within 6 seconds it still says it (once per greeting window per day, never in quiet hours).
 - **No identification:** there is no face recognition. Events say "someone", never who.
 - **Privacy masks:** draw them over anything private in Frigate's UI at http://localhost:8971. Ojas keeps them when it updates the config.
 - **Instant pause:** recording and AI can be paused from the app; the hub applies it over MQTT within seconds.
-- **No video in the cloud:** recordings stay on D:. Only single snapshots for Gemini leave the laptop, and they aren't stored.
+- **No video in the cloud:** recordings stay on D:. Only single snapshots for **Look now** (and for presence when `LOCAL_DETECT=0`) go to Gemini, and they aren't stored.
 
-**GPU:** only decodes video (`preset-nvidia`). No object detection, face recognition or pose models run on the laptop.
+**GPU:** only decodes video (`preset-nvidia`). The person detector runs on the CPU; no face recognition or pose models run on the laptop.
+
+**Speed:** the hub calls the Ojas server in Sydney, where the database is (`OJAS_REGION`, default `ap-southeast-2`). This makes each call about 4 times faster than the nearest region.
 
 ## 3. Alexa
 
@@ -124,7 +127,7 @@ Set them in Ojas → Connected → Alexa → **Daily updates** (defaults: 07:00 
 ### Two-way voice (Alexa skill)
 1. At developer.amazon.com, create a **Custom** skill named Ojas, with locale English (India), "Provision your own" backend.
 2. In JSON Editor, paste `docs/alexa/interaction-model.en-IN.json` and build the model.
-3. Under Endpoint, choose HTTPS: `https://wknasvbjrsjtaqfonytn.supabase.co/functions/v1/alexa`, with certificate "My development endpoint is a sub-domain of a domain that has a wildcard certificate".
+3. Under Endpoint, choose HTTPS: `https://wknasvbjrsjtaqfonytn.supabase.co/functions/v1/alexa?forceFunctionRegion=ap-southeast-2` (runs next to the database, so answers come faster), with certificate "My development endpoint is a sub-domain of a domain that has a wildcard certificate".
 4. Copy the Skill ID and set it as a function secret: `npx supabase secrets set ALEXA_SKILL_ID=amzn1.ask.skill....`
 5. Test it: the skill is enabled for your Amazon account in development. Say "Alexa, open Ojas".
 6. In Ojas → Connected → Alexa → **Link my Alexa**, then say "Alexa, ask Ojas to link code 1 2 3 4 5 6".
