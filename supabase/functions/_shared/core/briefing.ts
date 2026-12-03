@@ -1,7 +1,7 @@
 // Daily spoken updates for the shared Echo: what we're eating, what to prepare ahead, and shared
 // reminders. Deterministic (no AI, no cost) and built only from saved plans and reminders.
 // Everything passes speakerSafe(): nothing personal or medical is ever spoken.
-import { speakerSafe } from "./automation.ts";
+import { speakerSafe } from "./speech.ts";
 import type { DayPlan, MealSlot, PrepTask } from "./planner.ts";
 import { minutesOfDay } from "./time.ts";
 import type { ReminderSchedule } from "./reminders.ts";

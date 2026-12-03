@@ -63,7 +63,7 @@ export function ActivityPage() {
     <div className="stack stack-lg">
       <PageHeader eyebrow="Body" title="Activity & sleep" sub="From your watch through Health Connect" />
 
-      <Card title="Watch sync" action={<Link to="/settings#devices" className="small">Devices</Link>}>
+      <Card title="Watch sync" action={<Link to="/me/settings#devices" className="small">Devices</Link>}>
         {sync.data?.last_sync_at ? (
           <div className="stack small">
             <div className="row"><Smartphone size={16} aria-hidden /><span>Last synced <strong>{relativeTime(sync.data.last_sync_at)}</strong> from Health Connect</span></div>
@@ -74,7 +74,7 @@ export function ActivityPage() {
         ) : (
           <div className="stack small">
             <p className="muted">No watch data yet. Install the Ojas Android app, connect Health Connect, and pair it from Settings → Devices.</p>
-            <Link to="/settings#devices" className="btn secondary sm">Pair a phone</Link>
+            <Link to="/me/settings#devices" className="btn secondary sm">Pair a phone</Link>
           </div>
         )}
       </Card>

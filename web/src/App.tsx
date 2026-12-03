@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "./auth/AuthProvider.tsx";
 import { isConfigured } from "./env.ts";
@@ -26,12 +26,18 @@ const Assistant = lazy(() => import("./pages/Assistant.tsx").then((m) => ({ defa
 const Reminders = lazy(() => import("./pages/Reminders.tsx").then((m) => ({ default: m.Reminders })));
 const Household = lazy(() => import("./pages/Household.tsx").then((m) => ({ default: m.Household })));
 const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ default: m.SettingsPage })));
-const More = lazy(() => import("./pages/More.tsx").then((m) => ({ default: m.More })));
+const Me = lazy(() => import("./pages/Me.tsx").then((m) => ({ default: m.Me })));
+const Health = lazy(() => import("./pages/Health.tsx").then((m) => ({ default: m.Health })));
+const Alexa = lazy(() => import("./pages/Alexa.tsx").then((m) => ({ default: m.Alexa })));
 const Wellness = lazy(() => import("./pages/Wellness.tsx").then((m) => ({ default: m.Wellness })));
-const Together = lazy(() => import("./pages/Together.tsx").then((m) => ({ default: m.Together })));
-const Connected = lazy(() => import("./pages/Connected.tsx").then((m) => ({ default: m.Connected })));
 const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
+
+/** Old addresses (bookmarks, notifications already sent) keep working. */
+function Moved({ to }: { to: string }) {
+  const p = useParams();
+  return <Navigate to={to.replace(/:(w+)/g, (_, k: string) => p[k] ?? "")} replace />;
+}
 
 /** Keeps screens fresh when the background agent writes plans, analyses or notifications. */
 function useRealtime(userId: string | undefined) {
@@ -78,24 +84,45 @@ function SignedIn() {
         <Route path="/auth/*" element={<AuthPage />} />
         <Route element={<Layout />}>
           <Route index element={<Today />} />
-          <Route path="plan" element={<PlanPage />} />
-          <Route path="plan/:date" element={<PlanPage />} />
-          <Route path="grocery" element={<Grocery />} />
-          <Route path="log" element={<LogPage />} />
-          <Route path="progress" element={<Progress />} />
-          <Route path="activity" element={<ActivityPage />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="reports/:id" element={<ReportDetail />} />
-          <Route path="assistant" element={<Assistant />} />
-          <Route path="reminders" element={<Reminders />} />
-          <Route path="household" element={<Household />} />
-          <Route path="settings" element={<SettingsPage />} />
+          {/* Food */}
+          <Route path="food" element={<PlanPage />} />
+          <Route path="food/plan/:date" element={<PlanPage />} />
+          <Route path="food/log" element={<LogPage />} />
+          <Route path="food/grocery" element={<Grocery />} />
+          {/* Ask Ojas */}
+          <Route path="ask" element={<Assistant />} />
+          {/* Move & recover */}
+          <Route path="move" element={<ActivityPage />} />
+          <Route path="move/coach" element={<Coach />} />
+          <Route path="move/mind" element={<Wellness />} />
+          {/* Health */}
+          <Route path="health" element={<Health />} />
+          <Route path="health/records" element={<Reports />} />
+          <Route path="health/records/:id" element={<ReportDetail />} />
+          <Route path="health/weight" element={<Progress />} />
+          {/* Me */}
+          <Route path="me" element={<Me />} />
+          <Route path="me/family" element={<Household />} />
+          <Route path="me/reminders" element={<Reminders />} />
+          <Route path="me/alexa" element={<Alexa />} />
+          <Route path="me/settings" element={<SettingsPage />} />
           <Route path="inbox" element={<Inbox />} />
-          <Route path="wellness" element={<Wellness />} />
-          <Route path="together" element={<Together />} />
-          <Route path="connected" element={<Connected />} />
-          <Route path="coach" element={<Coach />} />
-          <Route path="more" element={<More />} />
+          {/* Earlier addresses */}
+          <Route path="plan" element={<Moved to="/food" />} />
+          <Route path="plan/:date" element={<Moved to="/food/plan/:date" />} />
+          <Route path="log" element={<Moved to="/food/log" />} />
+          <Route path="grocery" element={<Moved to="/food/grocery" />} />
+          <Route path="assistant" element={<Moved to="/ask" />} />
+          <Route path="activity" element={<Moved to="/move" />} />
+          <Route path="coach" element={<Moved to="/move/coach" />} />
+          <Route path="wellness" element={<Moved to="/move/mind" />} />
+          <Route path="progress" element={<Moved to="/health/weight" />} />
+          <Route path="reports" element={<Moved to="/health/records" />} />
+          <Route path="reports/:id" element={<Moved to="/health/records/:id" />} />
+          <Route path="reminders" element={<Moved to="/me/reminders" />} />
+          <Route path="household" element={<Moved to="/me/family" />} />
+          <Route path="settings" element={<Moved to="/me/settings" />} />
+          <Route path="more" element={<Moved to="/me" />} />
           <Route path="today" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

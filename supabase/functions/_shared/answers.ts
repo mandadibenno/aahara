@@ -1,8 +1,8 @@
-// Answers to "What happened today?", "How long was I at the office?" and similar, for the app and Alexa.
+// Answers to "What happened today?", "How active was I this week?" and similar, for the app and Alexa.
 // Facts come only from recorded data. AI may add one clearly labelled interpretation, never new events.
 import { z } from "zod";
-import { durationText, parseQuestion, speakerSafe } from "./core/automation.ts";
-import type { Intent } from "./core/automation.ts";
+import { parseQuestion, speakerSafe } from "./core/speech.ts";
+import type { Intent } from "./core/speech.ts";
 import { addDays, localDate, weekStart, zonedToUtc } from "./core/time.ts";
 import { structured } from "./ai.ts";
 import { matchDataQuestion } from "./core/dataAnswers.ts";
@@ -38,11 +38,6 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
   const label = range === "today" ? "today" : range === "week" ? "this week" : "this month";
   const confirmed: string[] = [];
 
-  const visitsQ = () => a.from("place_visits").select("arrived_at, departed_at, places(name, kind)").eq("user_id", userId).lt("arrived_at", to).or(`departed_at.is.null,departed_at.gt.${from}`);
-  const minutesIn = (v: { arrived_at: string; departed_at: string | null }) =>
-    (Math.min(Date.parse(v.departed_at ?? to), Date.parse(to)) - Math.max(Date.parse(v.arrived_at), Date.parse(from))) / 60_000;
-  type V = { arrived_at: string; departed_at: string | null; places: { name: string; kind: string } | null };
-
   if (intent === "tomorrow_plan") {
     const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", addDays(today, 1)).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
     const meals = (plan?.content?.meals ?? []) as { slot: string; title: string; time: string }[];
@@ -50,38 +45,15 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
     else confirmed.push("Tomorrow's plan isn't ready yet. It's prepared automatically in the evening.");
   }
 
-  if (intent === "office_time" || intent === "gym_visits" || intent === "today" || intent === "week") {
-    const { data } = await visitsQ();
-    const visits = (data ?? []) as unknown as V[];
-    const byKind = (k: string) => visits.filter((v) => v.places?.kind === k);
-    if (intent === "office_time" || intent === "today" || intent === "week") {
-      const office = byKind("office");
-      const mins = office.reduce((s, v) => s + minutesIn(v), 0);
-      if (office.length) confirmed.push(`At the office ${label}: ${durationText(mins)}${range !== "today" ? ` across ${office.length} visit${office.length === 1 ? "" : "s"}` : ""}.`);
-      else if (intent === "office_time") confirmed.push(`No office visits recorded ${label}.`);
-    }
-    if (intent === "gym_visits" || intent === "today" || intent === "week") {
-      const gym = byKind("gym");
-      const mins = gym.reduce((s, v) => s + minutesIn(v), 0);
-      if (gym.length) confirmed.push(`Gym visits ${label}: ${gym.length}, ${durationText(mins)} in total.`);
-      else if (intent === "gym_visits") confirmed.push(`No gym visits recorded ${label}.`);
-    }
-    if (intent === "today" || intent === "week") {
-      const other = visits.filter((v) => v.places && !["office", "gym"].includes(v.places.kind));
-      const names = [...new Set(other.map((v) => v.places!.name))];
-      if (names.length) confirmed.push(`Also visited: ${names.join(", ")}.`);
-    }
-  }
-
-  if (intent === "today" || intent === "week" || intent === "gym_visits") {
+  if (intent === "today" || intent === "week" || intent === "activity") {
     const [{ data: ex }, { data: steps }] = await Promise.all([
       a.from("exercise_sessions").select("title, exercise_type, duration_min").eq("user_id", userId).gte("start_at", from),
       a.from("wearable_daily").select("date, value").eq("user_id", userId).eq("metric", "steps").gte("date", fromDate),
     ]);
-    if (ex?.length) confirmed.push(`Workouts from your watch: ${ex.map((x) => `${x.title || x.exercise_type} ${Math.round(x.duration_min)} min`).join(", ")}.`);
+    if (ex?.length) confirmed.push(`Workouts: ${ex.map((x) => `${x.title || x.exercise_type} ${Math.round(x.duration_min)} min`).join(", ")}.`);
     const { data: reps } = await a.from("rep_sessions").select("exercise, reps").eq("user_id", userId).gte("started_at", from);
-    if (reps?.length) confirmed.push(`Camera-counted reps: ${reps.map((r) => `${r.reps} ${r.exercise.replace("_", " ")}s`).join(", ")}.`);
-    if (steps?.length && intent !== "gym_visits") {
+    if (reps?.length) confirmed.push(`Reps counted with Coach: ${reps.map((r) => `${r.reps} ${r.exercise.replace("_", " ")}s`).join(", ")}.`);
+    if (steps?.length) {
       const total = steps.reduce((s, x) => s + Number(x.value), 0);
       confirmed.push(range === "today" ? `Steps: ${Math.round(total).toLocaleString("en-IN")}.` : `Steps: ${Math.round(total / steps.length).toLocaleString("en-IN")} a day on average.`);
     }
@@ -95,11 +67,6 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
     if (logs?.length) confirmed.push(`Meals logged: ${logs.length}.`);
     const ml = (water ?? []).reduce((s, w) => s + w.amount_ml, 0);
     if (ml) confirmed.push(`Water logged: ${(ml / 1000).toFixed(1)} litres.`);
-    const { data: hub } = await a.from("hubs").select("id").or(`owner_id.eq.${userId}`).limit(1).maybeSingle();
-    if (hub) {
-      const { count } = await a.from("home_events").select("id", { count: "exact", head: true }).eq("hub_id", hub.id).eq("label", "person").gte("started_at", from);
-      if (count) confirmed.push(`Home cameras noticed someone ${count} time${count === 1 ? "" : "s"} in approved areas.`);
-    }
   }
 
   if (intent === "wellness_week" || intent === "week") {
@@ -109,11 +76,9 @@ export async function answer(a: Admin, userId: string, question: string, opts: {
     ]);
     const days = new Set((habits ?? []).map((h) => h.checkin_date)).size;
     confirmed.push(`Wellness ${label}: ${habits?.length ?? 0} habits done on ${days} day${days === 1 ? "" : "s"}${breathing ? `, ${breathing} breathing session${breathing === 1 ? "" : "s"}` : ""}.`);
-    const { data: entries } = await a.from("couple_challenge_entries").select("id").eq("user_id", userId).gte("entry_date", fromDate);
-    if (entries?.length) confirmed.push(`Shared challenge check-ins: ${entries.length}.`);
   }
 
-  if (intent === "unknown") confirmed.push("I can tell you what happened today or this week, your office time, gym visits, wellness activities, or tomorrow's plan.");
+  if (intent === "unknown") confirmed.push("I can tell you what happened today or this week, how active you've been, your wellness habits, or tomorrow's plan.");
   if (!confirmed.length) confirmed.push(`Nothing has been recorded ${label} yet.`);
 
   let interpretation: string | null = null;

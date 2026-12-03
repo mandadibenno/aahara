@@ -82,7 +82,7 @@ export function ReportDetail() {
     await supabase.from("medical_documents").delete().eq("id", id);
     void qc.invalidateQueries({ queryKey: ["documents"] });
     void qc.invalidateQueries({ queryKey: ["labs"] });
-    nav("/reports", { replace: true });
+    nav("/health/records", { replace: true });
   }
 
   const sev = a ? SEVERITY[a.max_severity] : null;
@@ -91,7 +91,7 @@ export function ReportDetail() {
   return (
     <div className="stack stack-lg">
       <div className="topbar">
-        <Link to="/reports" className="icon-btn" aria-label="Back to reports"><ArrowLeft size={18} aria-hidden /></Link>
+        <Link to="/health/records" className="icon-btn" aria-label="Back to reports"><ArrowLeft size={18} aria-hidden /></Link>
         <div className="grow"><span className="eyebrow">Report</span><h1 style={{ fontSize: "1.5rem" }}>{doc.lab_name || doc.file_name}</h1><span className="sub">{doc.report_date ? shortDate(doc.report_date) : ""} {doc.name_on_report ? `· ${doc.name_on_report}` : ""}</span></div>
         <button className="icon-btn" onClick={openOriginal} aria-label="Open original file"><ExternalLink size={18} aria-hidden /></button>
       </div>

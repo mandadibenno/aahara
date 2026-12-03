@@ -89,7 +89,7 @@ export function Grocery() {
         </span>} />
       <div className="no-print"><Segmented label="Start" value={start} onChange={setStart} options={[{ value: "tomorrow", label: "From tomorrow" }, { value: "today", label: "From today" }]} /></div>
       {plans.isLoading || (plans.data?.length && !foods) ? <Loading /> : !items.length ? (
-        <Card><Empty illo="basket" title="No plans in this range yet" action={<Link className="btn secondary" to="/plan">Go to plans</Link>}>
+        <Card><Empty illo="basket" title="No plans in this range yet" action={<Link className="btn secondary" to="/food">Go to plans</Link>}>
           The list is built from your meal plans for both of you, with about 10% extra on fresh produce.
         </Empty></Card>
       ) : (

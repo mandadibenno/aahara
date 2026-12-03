@@ -1,3 +1,5 @@
+> **Archived (2026-12-03).** Cameras, the laptop hub, places and automations were removed from Ojas in the healthcare rebuild. The code is on branch `archive/connected-home-v1` and tag `pre-healthcare-v1`. This guide describes that version only.
+
 # Connected: places, home cameras, Alexa and automations
 
 Ojas gets real-world context from four sources. Each one works on its own and each can be paused at any time.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Apple, Award, Check, ChefHat, Droplets, Egg, Flame, Footprints, GlassWater, HeartHandshake, Lightbulb, Moon, PersonStanding, Salad, Sprout, Sun, Utensils, Wind,
+  Apple, Award, Check, ChefHat, Droplets, Egg, Flame, Footprints, GlassWater, Lightbulb, Moon, PersonStanding, Salad, Sprout, Sun, Utensils, Wind,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { addDays } from "@core/time.ts";
@@ -117,8 +117,6 @@ export function Wellness() {
   const checkins = useCheckins(addDays(today, -365));
   const achievements = useAchievements();
   const toggle = useToggleCheckin();
-  const { partner, household } = usePartner();
-  const couple = useCoupleChallenges(household);
   const [breathing, setBreathing] = useState(false);
   const [quiz, setQuiz] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -133,7 +131,6 @@ export function Wellness() {
   const doneCount = habits.filter((h) => todayDone.has(h.key)).length;
   const earnedSet = new Set((achievements.data ?? []).map((a) => a.badge));
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-  const activeChallenge = (couple.data?.challenges ?? []).find((c) => c.starts_on <= today && c.ends_on >= today);
 
   async function tickHabit(h: HabitDef) {
     setBusy(h.key);
@@ -214,13 +211,6 @@ export function Wellness() {
             <span className="small muted">Five quick questions from real nutrition data.</span>
           </button>
         </div>
-        <Link to="/together" className="card pressable row nowrap" style={{ ["--c" as string]: "var(--c-heart)" }}>
-          <span className="tile-icon lg"><HeartHandshake size={22} aria-hidden /></span>
-          <span className="grow">
-            <span className="bold" style={{ display: "block" }}>{activeChallenge ? activeChallenge.title : "Together"}</span>
-            <span className="small muted">{!partner ? "Invite your partner to share challenges." : activeChallenge ? `${(couple.data?.entries ?? []).filter((e) => e.challenge_id === activeChallenge.id).length} of ${activeChallenge.target} done this week` : "Start a couple challenge for this week."}</span>
-          </span>
-        </Link>
       </section>
 
       {game && (
@@ -237,7 +227,7 @@ export function Wellness() {
         </section>
       )}
 
-      {!game && <p className="xs muted center">Garden, streaks and badges are switched off. <Link to="/settings">Turn them on in Settings</Link>.</p>}
+      {!game && <p className="xs muted center">Garden, streaks and badges are switched off. <Link to="/me/settings">Turn them on in Settings</Link>.</p>}
 
       <BreathingSheet open={breathing} onClose={() => setBreathing(false)} onDone={async (seconds) => {
         await supabase.from("mindful_sessions").insert({ user_id: uid, seconds });

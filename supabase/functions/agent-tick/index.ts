@@ -4,9 +4,6 @@
 import { background, env, json, serve } from "../_shared/http.ts";
 import { adminClient, requireCronSecret } from "../_shared/supabase.ts";
 import { dispatchReminders } from "../_shared/dispatch.ts";
-import { contextTick } from "../_shared/context.ts";
-import { briefingTick } from "../_shared/briefing.ts";
-import { deliverCloud } from "../_shared/voice.ts";
 
 serve(async (req) => {
   requireCronSecret(req);
@@ -21,27 +18,6 @@ serve(async (req) => {
   } catch (e) {
     console.error("reminder dispatch failed", e);
     out.reminders = "error";
-  }
-
-  try {
-    out.context = await contextTick(a);
-  } catch (e) {
-    console.error("context tick failed", e);
-    out.context = "error";
-  }
-
-  try {
-    out.briefings = await briefingTick(a);
-  } catch (e) {
-    console.error("briefing tick failed", e);
-    out.briefings = "error";
-  }
-
-  try {
-    out.cloud_voice = await deliverCloud(a);
-  } catch (e) {
-    console.error("cloud voice failed", e);
-    out.cloud_voice = "error";
   }
 
   const limit = Math.min(10, Math.max(1, Number(env("AGENT_TASKS_PER_TICK", "4"))));

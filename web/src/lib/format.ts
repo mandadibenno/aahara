@@ -66,3 +66,7 @@ export function slotForTime(date = new Date()): string {
 export function todayLocal(tz?: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
+
+export function initials(name: string | null | undefined): string {
+  return (name ?? "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIEFING_MAX, briefingDue, briefingKey, buildBriefing, prepTasks, remindersOn } from "./briefing.ts";
-import { ARRIVAL_GAP_MIN, cameraGreeting, isArrival, speakerSafe } from "./automation.ts";
+import { speakerSafe } from "./speech.ts";
 import type { DayPlan, MealSlot } from "./planner.ts";
 
 const meal = (slot: MealSlot, title: string, keys: string[], dish = title) => ({
@@ -94,33 +94,3 @@ describe("timing", () => {
   });
 });
 
-describe("camera arrival", () => {
-  const at = "2026-12-03T17:00:00.000Z";
-  const minsBefore = (m: number) => new Date(Date.parse(at) - m * 60_000).toISOString();
-  it("greets the first sighting, and again only after the room was empty a while", () => {
-    expect(isArrival(null, at)).toBe(true);
-    expect(isArrival(minsBefore(ARRIVAL_GAP_MIN), at)).toBe(true);
-    expect(isArrival(minsBefore(90), at)).toBe(true);
-  });
-  it("does not greet again while people are still in the room", () => {
-    expect(isArrival(minsBefore(1), at)).toBe(false);
-    expect(isArrival(minsBefore(ARRIVAL_GAP_MIN - 1), at)).toBe(false);
-  });
-});
-
-describe("instant camera greeting", () => {
-  const at = "2026-12-04T00:48:00Z";
-  it("is a fixed, name-free sentence with today's breakfast", () => {
-    const t = cameraGreeting("morning_greeting", "en", { breakfast: "Pesarattu" }, at);
-    expect(t).toMatch(/^Good morning/);
-    expect(t).toContain("Breakfast today is Pesarattu.");
-    expect(speakerSafe(t).ok).toBe(true);
-  });
-  it("welcomes home with tonight's dinner, in Hindi too", () => {
-    expect(cameraGreeting("welcome_home", "en", { dinner: "Jowar roti" }, at)).toMatch(/welcome.*home!.*Tonight's dinner is Jowar roti\./i);
-    expect(cameraGreeting("welcome_home", "hi", {}, at)).toContain("स्वागत");
-  });
-  it("never leaves an empty name slot for other purposes", () => {
-    expect(cameraGreeting("hydration", "en", {}, at)).toBe("Time for a glass of water.");
-  });
-});

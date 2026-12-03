@@ -22,7 +22,7 @@ Each phase ends with the app working, tests passing and a commit. Status is upda
 | # | Phase | Scope | Status |
 |---|---|---|---|
 | 0 | Audit, research, backup | `00-audit.md`, `01-research.md`, this plan, archive branch | ✅ Done |
-| 1 | Foundation clean-up + design system + new navigation | Remove camera, places, automations and Voice Monkey from the app; new tokens, typography, components, light and dark themes; new shell and IA; Alexa settings page | In progress |
+| 1 | Foundation clean-up + design system + new navigation | Remove camera, places, automations and Voice Monkey from the app; new tokens, typography, components, light and dark themes; new shell and IA; Alexa settings page | ✅ Done (Today priorities engine, Health overview, Me, Alexa pages; old addresses redirect) |
 | 2 | AI benchmark and provider architecture | Measured Claude vs Gemini comparison on your data types; capability-based routing (fast / vision / reasoning); tool layer; safety and urgency module | Next |
 | 3 | Profiles and onboarding | Guided onboarding (goals, lifestyle, allergies, conditions, medications, sleep, language); adaptive Today | |
 | 4 | Unified daily logs | Vitals (BP, glucose, HR, SpO2, temperature), symptoms, mood/stress, digestion, cycle, notes; source labels; edit, filter and export | |

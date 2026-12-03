@@ -66,9 +66,10 @@ function speak(text: string, end = true, reprompt?: string) {
 const QUESTION: Record<string, string> = {
   TodayIntent: "What happened today?",
   WeekIntent: "How was my week?",
-  OfficeTimeIntent: "How much time did I spend at the office this week?",
-  OfficeTodayIntent: "How much time did I spend at the office today?",
-  GymVisitsIntent: "How many times did I visit the gym this week?",
+  // Kept so older phrasings still get a useful answer: places are no longer tracked.
+  OfficeTimeIntent: "How active was I this week?",
+  OfficeTodayIntent: "How active was I today?",
+  GymVisitsIntent: "How active was I this week?",
   TomorrowPlanIntent: "What is my plan for tomorrow?",
   WellnessIntent: "Summarise our weekly wellness activities",
 };
@@ -99,20 +100,20 @@ serve(async (req) => {
   if (intent === "LinkAccountIntent") {
     const code = String(slots.code?.value ?? "").replace(/\D/g, "").padStart(6, "0");
     const { data: row } = await a.from("voice_link_codes").select("user_id, expires_at").eq("code", code).maybeSingle();
-    if (!row || Date.parse(row.expires_at) < Date.now()) return speak("That code didn't work. Create a new one in Ojas, under Connected, Alexa.", false, "What's the six-digit code?");
+    if (!row || Date.parse(row.expires_at) < Date.now()) return speak("That code didn't work. Get a new one in the Ojas app, under Me, Alexa.", false, "What's the six-digit code?");
     await a.from("voice_link_codes").delete().eq("code", code);
     await a.from("voice_links").upsert({ alexa_user_id: alexaUser, user_id: row.user_id, linked_at: new Date().toISOString() }, { onConflict: "alexa_user_id" });
-    return speak("Linked. You can now ask me what happened today, about your office time, gym visits, or tomorrow's plan.");
+    return speak("Linked. You can now ask me what's for dinner, your grocery list, tomorrow's plan, or what happened today.");
   }
 
   const userId = await linkedUser(a, alexaUser);
   if (!userId) {
-    return speak("Welcome to Ojas. To link your account, open Ojas, go to Connected, Alexa, and get a code. Then say: link code, followed by the six digits.", false, "Say: link code, and your six digits.");
+    return speak("Welcome to Ojas. To link your account, open the Ojas app, go to Me, Alexa, and get a code. Then say: link code, followed by the six digits.", false, "Say: link code, and your six digits.");
   }
   if (!(await hasConsent(a, userId, "voice_assistant"))) return speak("Voice access is turned off in Ojas settings.");
 
   if (type === "LaunchRequest" || intent === "AMAZON.HelpIntent" || intent === "AMAZON.FallbackIntent") {
-    return speak("Hi! Ask me what happened today, how long you were at the office, your gym visits this week, tomorrow's plan, today's habits, or say: log a glass of water.", false, "What would you like to know?");
+    return speak("Hi! Ask me what's for dinner, your grocery list, tomorrow's plan, what happened today, or today's habits. Or say: log a glass of water.", false, "What would you like to know?");
   }
 
   const { data: prof } = await a.from("profiles").select("timezone").eq("id", userId).single();

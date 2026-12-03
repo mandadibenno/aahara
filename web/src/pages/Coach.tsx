@@ -7,8 +7,8 @@ import { useUserId } from "../lib/hooks.ts";
 import { relativeTime } from "../lib/format.ts";
 import { cheer, EXERCISES, initialState, step } from "../lib/reps.ts";
 import type { CounterState, Exercise } from "../lib/reps.ts";
-import { contextCall, useHub, useRepSessions } from "../lib/connected.ts";
-import { Alert, Button, Card, Segmented, Switch, useToast } from "../components/ui.tsx";
+import { useRepSessions } from "../lib/voice.ts";
+import { Alert, Button, Card, Segmented, useToast } from "../components/ui.tsx";
 import { PageHeader, useCelebrate } from "../components/brand.tsx";
 
 const BASE = import.meta.env.BASE_URL;
@@ -26,14 +26,12 @@ export function Coach() {
   const qc = useQueryClient();
   const toast = useToast();
   const celebrate = useCelebrate();
-  const hub = useHub();
   const history = useRepSessions();
   const [exercise, setExercise] = useState<Exercise>("squat");
   const [running, setRunning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<CounterState>(initialState());
-  const [alexa, setAlexa] = useState(false);
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -121,7 +119,6 @@ export function Coach() {
       });
       celebrate({ title: `${reps} ${EXERCISES.find((e) => e.key === exercise)?.name.toLowerCase()}`, body: "Session saved. Nicely done." });
       say(`Done. ${reps} reps. Nicely done.`);
-      if (alexa) void contextCall("test_announcement", { text: `Great workout! ${reps} reps done.` }).catch(() => {});
     }
   }
 
@@ -148,9 +145,6 @@ export function Coach() {
       {running
         ? <Button block variant="secondary" onClick={() => stop()}><Square size={16} aria-hidden /> Finish</Button>
         : <Button block loading={loading} onClick={start}><Camera size={18} aria-hidden /> Start {ex.name.toLowerCase()}</Button>}
-      {hub.data?.alexa_provider && hub.data.alexa_provider !== "none" && !running && (
-        <Switch checked={alexa} onChange={setAlexa} label="Cheer me on through Alexa" description="Your final count when you finish" />
-      )}
       <p className="xs muted">Video is processed in this browser and never recorded or uploaded. Form tips are general guidance; stop if anything hurts.</p>
 
       {(history.data?.length ?? 0) > 0 && (

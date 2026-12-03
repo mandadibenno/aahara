@@ -99,7 +99,7 @@ export function Assistant() {
     return (
       <div className="stack stack-lg">
         <PageHeader eyebrow="Your companion" title="Ojas" />
-        <Alert tone="info" title="AI is turned off">Turn on "Let AI analyse my data" in <Link to="/settings">Settings → Privacy</Link> to talk with Ojas.</Alert>
+        <Alert tone="info" title="AI is turned off">Turn on "Let AI analyse my data" in <Link to="/me/settings">Settings → Privacy</Link> to talk with Ojas.</Alert>
       </div>
     );
   }
@@ -141,7 +141,7 @@ export function Assistant() {
         </div>
       )}
       {remembered.length > 0 && (
-        <div className="row xs muted"><Brain size={14} aria-hidden /> Remembered: {remembered.join("; ")} · <Link to="/settings#memory">Review</Link></div>
+        <div className="row xs muted"><Brain size={14} aria-hidden /> Remembered: {remembered.join("; ")} · <Link to="/me/settings#memory">Review</Link></div>
       )}
       {error && <Alert tone="bad">{error}</Alert>}
       <div ref={endRef} />

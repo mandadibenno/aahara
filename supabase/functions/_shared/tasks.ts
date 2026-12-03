@@ -46,7 +46,7 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
         await notify(a, m, "plan", {
           title: t.payload.origin === "user" ? "Your meal plan is ready" : "Tomorrow's meal plan is ready",
           body: "Open Ojas to see your meals and portions.",
-          url: `/plan/${t.target_date}`,
+          url: `/food/plan/${t.target_date}`,
           tag: `plan-${t.target_date}`,
         });
       }
@@ -60,7 +60,7 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
     case "weekly_report":
       if (!t.user_id || !t.target_date) throw new HttpError(400, "weekly_report needs user and date");
       await weeklyReport(a, t.user_id, t.target_date);
-      await notify(a, t.user_id, "weekly_report", { title: "Your weekly report is ready", body: "See how the week went and what to focus on next.", url: "/progress", tag: "weekly" });
+      await notify(a, t.user_id, "weekly_report", { title: "Your weekly report is ready", body: "See how the week went and what to focus on next.", url: "/health/weight", tag: "weekly" });
       return { ok: true };
     case "analyze_document": {
       const id = t.payload.document_id as string;

@@ -80,7 +80,7 @@ export function Reports() {
       ) : (
         <Card title="Your reports" className="list">
           {docs.data.map((d) => (
-            <Link key={d.id} to={`/reports/${d.id}`} className="list-item list-link">
+            <Link key={d.id} to={`/health/records/${d.id}`} className="list-item list-link">
               <FileText size={20} aria-hidden className="muted" />
               <span className="grow"><span className="title">{d.lab_name || d.file_name}</span><br /><span className="small muted">{d.report_date ? shortDate(d.report_date) : shortDate(d.created_at.slice(0, 10))} · {d.doc_type.replace("_", " ")}</span></span>
               <Chip tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Chip>

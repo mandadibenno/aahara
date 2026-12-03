@@ -190,7 +190,7 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
     await notify(a, userId, "report", {
       title: urgent ? "Report needs prompt attention" : "Your report is explained",
       body: urgent ? "One or more results need prompt medical attention. Please read the summary and contact a doctor." : r.summary.slice(0, 140),
-      url: `/reports/${documentId}`,
+      url: `/health/records/${documentId}`,
       tag: `report-${documentId}`,
     }, null, urgent);
     return { maxSeverity: worst };

@@ -1,48 +1,94 @@
 import { Suspense } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Activity, Bell, CalendarDays, Dumbbell, FileText, HeartHandshake, Home, LayoutGrid, Plus, Radar, Settings, Sprout, TrendingUp, Users } from "lucide-react";
+import { Bell, Footprints, HeartPulse, Home, Salad, Settings, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Logo, Orb } from "./brand.tsx";
 import { Loading } from "./ui.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { useNotifications, useProfile } from "../lib/hooks.ts";
+import { initials } from "../lib/format.ts";
 
-interface Item { to: string; label: string; icon?: LucideIcon; orb?: boolean; end?: boolean; primary?: boolean; mobileOnly?: boolean; desktopOnly?: boolean; section?: string }
-
+/** The five places everything lives. Order is the mobile tab bar, Ojas in the middle. */
+interface Item { to: string; label: string; icon?: LucideIcon; orb?: boolean; end?: boolean }
 const ITEMS: Item[] = [
   { to: "/", label: "Today", icon: Home, end: true },
-  { to: "/plan", label: "Plan", icon: CalendarDays },
-  { to: "/log", label: "Log food", icon: Plus, primary: true },
-  { to: "/assistant", label: "Ojas", orb: true },
-  { to: "/more", label: "More", icon: LayoutGrid, mobileOnly: true },
-  { to: "/wellness", label: "Wellness", icon: Sprout, desktopOnly: true, section: "Live well" },
-  { to: "/together", label: "Together", icon: HeartHandshake, desktopOnly: true },
-  { to: "/coach", label: "Coach", icon: Dumbbell, desktopOnly: true },
-  { to: "/connected", label: "Connected", icon: Radar, desktopOnly: true, section: "Home & devices" },
-  { to: "/progress", label: "Progress", icon: TrendingUp, desktopOnly: true, section: "Your health" },
-  { to: "/activity", label: "Activity & sleep", icon: Activity, desktopOnly: true },
-  { to: "/reports", label: "Reports", icon: FileText, desktopOnly: true },
-  { to: "/reminders", label: "Reminders", icon: Bell, desktopOnly: true, section: "Settings" },
-  { to: "/household", label: "Partner & sharing", icon: Users, desktopOnly: true },
-  { to: "/settings", label: "Settings", icon: Settings, desktopOnly: true },
+  { to: "/food", label: "Food", icon: Salad },
+  { to: "/ask", label: "Ojas", orb: true },
+  { to: "/move", label: "Move", icon: Footprints },
+  { to: "/health", label: "Health", icon: HeartPulse },
 ];
+
+/** Desktop-only shortcuts under the main sections. */
+const ME_ITEMS: Item[] = [
+  { to: "/me/family", label: "Family & sharing", icon: Users },
+  { to: "/me/reminders", label: "Reminders", icon: Bell },
+  { to: "/me", label: "Profile & devices", icon: UserRound, end: true },
+  { to: "/me/settings", label: "Settings", icon: Settings },
+];
+
+/** Tabs inside a section, shown at the top of each of its screens. */
+const SECTIONS: { prefix: string; label: string; tabs: { to: string; label: string; end?: boolean }[] }[] = [
+  { prefix: "/food", label: "Food", tabs: [{ to: "/food", label: "Plan", end: true }, { to: "/food/log", label: "Log" }, { to: "/food/grocery", label: "Grocery" }] },
+  { prefix: "/move", label: "Move", tabs: [{ to: "/move", label: "Activity & sleep", end: true }, { to: "/move/coach", label: "Coach" }, { to: "/move/mind", label: "Mind & habits" }] },
+  { prefix: "/health", label: "Health", tabs: [{ to: "/health", label: "Overview", end: true }, { to: "/health/records", label: "Records" }, { to: "/health/weight", label: "Weight" }] },
+];
+
+function SectionTabs({ path }: { path: string }) {
+  const s = SECTIONS.find((x) => path === x.prefix || path.startsWith(`${x.prefix}/`));
+  if (!s) return null;
+  // Day pages of the plan (/food/plan/2026-12-04) belong to the Plan tab.
+  const planDay = path.startsWith("/food/plan/");
+  return (
+    <nav className="section-tabs" aria-label={`${s.label} sections`}>
+      {s.tabs.map((t) => (
+        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => (isActive || (planDay && t.to === "/food") ? "active" : "")}>{t.label}</NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function MeButton({ onMe }: { onMe: boolean }) {
+  const { data: profile } = useProfile();
+  const notes = useNotifications();
+  const unread = (notes.data ?? []).filter((n) => !n.read_at && n.status !== "skipped").length;
+  return (
+    <div className="top-actions mobile-only">
+      <Link to="/inbox" className="icon-btn" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
+        <Bell size={20} aria-hidden />{unread > 0 && <span className="dot" aria-hidden />}
+      </Link>
+      {!onMe && <Link to="/me" className="avatar sm" aria-label="Profile and settings">{initials(profile?.display_name)}</Link>}
+    </div>
+  );
+}
 
 export function Layout() {
   const loc = useLocation();
+  const { data: profile } = useProfile();
   return (
     <div className="shell">
       <nav className="nav" aria-label="Main">
         <Link to="/" className="brand" aria-label="Ojas home"><Logo size={30} /></Link>
-        {ITEMS.map(({ to, label, icon: Icon, orb, end, primary, mobileOnly, desktopOnly, section }) => (
-          <span key={to} style={{ display: "contents" }}>
-            {section && <span className="nav-section" aria-hidden>{section}</span>}
-            <NavLink to={to} end={end} className={`${primary ? "primary-tab" : ""} ${mobileOnly ? "mobile-only" : ""} ${desktopOnly ? "desktop-only" : ""}`}>
-              <span className="icon-wrap">{orb ? <Orb size={26} state="still" /> : Icon ? <Icon size={primary ? 24 : 22} strokeWidth={primary ? 2.4 : 2} aria-hidden /> : null}</span>
-              <span>{label}</span>
-            </NavLink>
-          </span>
+        {ITEMS.map(({ to, label, icon: Icon, orb, end }) => (
+          <NavLink key={to} to={to} end={end} className={orb ? "orb-tab" : ""}>
+            <span className="icon-wrap">{orb ? <Orb size={orb ? 30 : 26} state="still" /> : Icon ? <Icon size={22} strokeWidth={1.9} aria-hidden /> : null}</span>
+            <span>{orb ? "Ask Ojas" : label}</span>
+          </NavLink>
         ))}
+        <span className="nav-section" aria-hidden>You</span>
+        {ME_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end} className="desktop-only">
+            <span className="icon-wrap">{Icon && <Icon size={20} strokeWidth={1.9} aria-hidden />}</span>
+            <span>{label}</span>
+          </NavLink>
+        ))}
+        <Link to="/me" className="nav-me desktop-only">
+          <span className="avatar sm" aria-hidden>{initials(profile?.display_name)}</span>
+          <span className="grow"><span className="bold">{profile?.display_name ?? "You"}</span><span className="xs muted" style={{ display: "block" }}>Profile, devices, Alexa</span></span>
+        </Link>
       </nav>
       <main className="main" id="main">
+        <MeButton onMe={loc.pathname === "/me" || loc.pathname.startsWith("/me/")} />
+        <SectionTabs path={loc.pathname} />
         <div className="page" key={loc.pathname}>
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Loading />}>

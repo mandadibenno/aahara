@@ -1,5 +1,7 @@
 # Ojas brand and design system
 
+> **2026-12 healthcare rebuild:** the identity moved from "warm botanical" (forest, turmeric, Fraunces, Plus Jakarta Sans) to **"calm intelligence"**: deep teal `#0f5b52` for trust, saffron `#e0782f` for warmth and energy, a porcelain base `#f5f3ee`, and near-black `#0b0f0e` in dark mode. **Instrument Serif** is used only for human moments (page titles and the daily briefing sentence); **Geist** is used for everything you read and every number, with tabular figures. Severity colours (good, warn, bad) appear only on real flags. Navigation is five places (Today, Food, Ask Ojas, Move, Health), with the profile ("Me") top right on phones and in the sidebar on desktop. Sections use quiet underline tabs, glanceable information uses bento tiles, and Today shows at most three rule-based priorities. The tokens live in `web/src/styles.css`. Sections below that describe the earlier palette are kept for history.
+
 ## Name
 
 **Ojas** (OH-jus). In Ayurveda, *ojas* is the essence of vitality: the glow of good health that comes from nourishing food, rest and balance. It is short, easy to say in any language, rooted in the Indian food culture the app is built around, and works as a premium global brand. Tagline: **Vitality, in rhythm.** The AI companion inside the app shares the name.

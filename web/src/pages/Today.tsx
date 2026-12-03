@@ -2,24 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartHandshake, HeartPulse, Moon, Scale, Sprout, Watch } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "lucide-react";
 import { addDays, localDate } from "@core/time.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanMeal } from "@core/planner.ts";
 import { trendSeries } from "@core/weight.ts";
 import {
-  useDailySummary, useFoodLogs, useGoal, useNotifications, usePlan, useProfile, useReminders, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily, useWeights,
+  useDailySummary, useFoodLogs, useGoal, usePlan, useProfile, useReminders, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily, useWeights,
 } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { fmt, longDate, minutesText, relativeTime, SLOT_LABEL, todayLocal } from "../lib/format.ts";
 import { describeIngredients, foodsFor, logPlannedMeal, mealNutrients, portionFor } from "../lib/planLog.ts";
 import { dayPart, garden, habitsForDate, streak } from "../lib/wellness.ts";
 import type { DayPart } from "../lib/wellness.ts";
-import { markRitual, useCheckins, useCheers, useCoupleChallenges, useGamification, usePartner } from "../lib/wellnessData.ts";
+import { markRitual, useCheckins, useGamification } from "../lib/wellnessData.ts";
+import { priorities } from "../lib/priorities.ts";
 import { Alert, Button, Card, Chip, Meter, Ring, Skeleton, useToast } from "../components/ui.tsx";
-import { useUserContext } from "../lib/connected.ts";
 
-const MODE_LABEL: Record<string, string> = { home: "Home", office: "Office", gym: "Gym", away: "Out" };
 import { CountUp, Orb } from "../components/brand.tsx";
 
 export function useToday(): string {
@@ -27,19 +26,30 @@ export function useToday(): string {
   return todayLocal(profile?.timezone);
 }
 
-function nowHHMM() {
-  const d = new Date();
+/** The current time, refreshed every minute so Today follows the clock. */
+function useClock(): number {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setT(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return t;
+}
+
+function nowHHMM(ms = Date.now()) {
+  const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 const GREETING: Record<DayPart, string> = { morning: "Good morning", midday: "Good afternoon", evening: "Good evening", night: "Winding down" };
 
 // What matters most changes through the day; the home screen follows.
+// Morning: sleep, breakfast, water. Midday: meals and progress. Evening: dinner, movement, tomorrow. Night: the day's summary and rest.
 const ORDER: Record<DayPart, string[]> = {
-  morning: ["energy", "next", "rituals", "body", "water", "partner", "reminders", "weight", "reports", "tomorrow"],
-  midday: ["energy", "next", "water", "rituals", "partner", "body", "reminders", "weight", "reports", "tomorrow"],
-  evening: ["energy", "tomorrow", "next", "rituals", "water", "partner", "body", "weight", "reminders", "reports"],
-  night: ["tomorrow", "energy", "rituals", "body", "partner", "water", "weight", "reminders", "reports", "next"],
+  morning: ["body", "next", "water", "energy", "reminders", "weight", "reports"],
+  midday: ["energy", "next", "water", "body", "reminders", "reports"],
+  evening: ["energy", "next", "body", "tomorrow", "water", "reports"],
+  night: ["energy", "tomorrow", "body", "rituals", "reports"],
 };
 
 export function Today() {
@@ -47,6 +57,7 @@ export function Today() {
   const qc = useQueryClient();
   const toast = useToast();
   const today = useToday();
+  const clock = useClock();
   const game = useGamification();
   const { data: profile } = useProfile();
   const targets = useTargets(today);
@@ -62,16 +73,11 @@ export function Today() {
   const { data: goal } = useGoal();
   const reminders = useReminders();
   const checkins = useCheckins(addDays(today, -27));
-  const cheers = useCheers();
-  const { partner, household } = usePartner();
-  const couple = useCoupleChallenges(household);
   const flaggedQ = useQuery({
     queryKey: ["analysis", "flagged", uid],
     enabled: !!uid,
     queryFn: async () => (await supabase.from("document_analyses").select("document_id, max_severity, created_at, medical_documents(file_name, lab_name, report_date)").eq("user_id", uid).in("max_severity", ["see_doctor", "urgent"]).order("created_at", { ascending: false }).limit(3)).data ?? [],
   });
-  const notes = useNotifications();
-  const ctxMode = useUserContext();
   const [foods, setFoods] = useState<Map<string, FoodLike> | null>(null);
   const [logging, setLogging] = useState<string | null>(null);
 
@@ -98,10 +104,8 @@ export function Today() {
   const restingHr = [...(wear.data ?? [])].reverse().find((w) => w.metric === "resting_hr")?.value ?? null;
   const sleepMin = (sleep.data ?? []).reduce((s, x) => s + x.asleep_minutes, 0) || null;
   const steps = metric("steps");
-  const unread = (notes.data ?? []).filter((n) => !n.read_at && n.status !== "skipped").length;
   const flagged = (flaggedQ.data ?? []) as unknown as { document_id: string; max_severity: string; medical_documents: { file_name: string; lab_name: string | null; report_date: string | null } | null }[];
   const part = dayPart(new Date().getHours());
-  const mode = ctxMode.data?.mode;
   const first = profile?.display_name?.split(" ")[0];
   const todayChecks = new Set((checkins.data ?? []).filter((c) => c.checkin_date === today).map((c) => c.habit));
   const activeDates = new Set((checkins.data ?? []).map((c) => c.checkin_date));
@@ -182,17 +186,17 @@ export function Today() {
                 <Meter label="Fibre" value={eaten.fibre_g} max={t.fibre_g} color="var(--c-fibre)" />
               </div>
             </div>
-            <Link to="/progress" className="xs" style={{ textDecoration: "none" }}>{targets.data?.source === "adaptive" ? "Adapted to your progress" : "How your target is set"} →</Link>
+            <Link to="/health/weight" className="xs" style={{ textDecoration: "none" }}>{targets.data?.source === "adaptive" ? "Adapted to your progress" : "How your target is set"} →</Link>
           </div>
         ) : null}
       </Card>
     ),
     next: (
-      <Card key="next" title={<div><span className="eyebrow">Next meal</span>{nextMeal && <h2 style={{ fontSize: "1.15rem" }}>{nextMeal.title}</h2>}</div>} action={<Link to="/plan">Full plan</Link>}>
+      <Card key="next" title={<div><span className="eyebrow">Next meal</span>{nextMeal && <h2 style={{ fontSize: "1.15rem" }}>{nextMeal.title}</h2>}</div>} action={<Link to="/food">Full plan</Link>}>
         {plan.isLoading ? <Skeleton height={80} /> : !plan.data ? (
           <div className="stack">
             <p className="muted small">No plan for today yet.</p>
-            <Link to="/plan" className="btn secondary">Make today's plan</Link>
+            <Link to="/food" className="btn secondary">Make today's plan</Link>
           </div>
         ) : nextMeal ? (
           <div className="stack">
@@ -203,14 +207,14 @@ export function Today() {
             ))}
             <div className="row">
               <Button onClick={() => ateAsPlanned(nextMeal)} loading={logging === nextMeal.slot}><Check size={18} aria-hidden /> Ate as planned</Button>
-              <Link className="btn ghost" to={`/log?slot=${nextMeal.slot}`}>Log something else</Link>
+              <Link className="btn ghost" to={`/food/log?slot=${nextMeal.slot}`}>Log something else</Link>
             </div>
           </div>
         ) : <p className="muted small">All of today's planned meals are logged. Nice work.</p>}
       </Card>
     ),
     water: (
-      <Card key="water" className="tinted" >
+      <Card key="water" className="tinted" style={{ scrollMarginTop: 24 }}><span id="water" />
         <div className="row nowrap" style={{ ["--c" as string]: "var(--c-water)", gap: 16 }}>
           <Ring value={waterTotal} max={waterGoal} size={76} stroke={8} color="var(--c-water)" label={`${waterTotal} of ${waterGoal} ml water`}>
             <Droplets size={22} color="var(--c-water)" aria-hidden />
@@ -232,7 +236,7 @@ export function Today() {
       const g = garden(activeDates, today);
       const days = streak(activeDates, today);
       return (
-        <Link key="rituals" to="/wellness" className="card pressable">
+        <Link key="rituals" to="/move/mind" className="card pressable">
           <div className="row nowrap" style={{ ["--c" as string]: "var(--c-fibre)", gap: 14 }}>
             <span className="tile-icon lg"><Sprout size={24} aria-hidden /></span>
             <div className="grow">
@@ -249,7 +253,7 @@ export function Today() {
       );
     })(),
     body: (
-      <Card key="body" title={<div className="row"><Watch size={18} aria-hidden className="muted" /><h2>Body</h2></div>} action={<Link to="/activity">Details</Link>}>
+      <Card key="body" title={<div className="row"><Watch size={18} aria-hidden className="muted" /><h2>Body</h2></div>} action={<Link to="/move">Details</Link>}>
         {sync.data?.last_sync_at ? (
           <div className="stack">
             <div className="grid-3">
@@ -262,7 +266,7 @@ export function Today() {
         ) : (
           <div className="row nowrap small">
             <p className="muted grow">Connect your watch to see steps, sleep and heart rate.</p>
-            <Link to="/settings#devices" className="btn secondary sm">Connect</Link>
+            <Link to="/me/settings#devices" className="btn secondary sm">Connect</Link>
           </div>
         )}
       </Card>
@@ -273,7 +277,7 @@ export function Today() {
       const latest = series.at(-1);
       if (!latest) {
         return (
-          <Link key="weight" to="/progress" className="card pressable row nowrap" style={{ ["--c" as string]: "var(--c-fat)" }}>
+          <Link key="weight" to="/health/weight" className="card pressable row nowrap" style={{ ["--c" as string]: "var(--c-fat)" }}>
             <span className="tile-icon"><Scale size={18} aria-hidden /></span>
             <span className="grow small"><span className="bold">Log your weight</span><br /><span className="muted">A weekly weigh-in keeps your targets accurate.</span></span>
             <ChevronRight size={18} className="faint" aria-hidden />
@@ -284,7 +288,7 @@ export function Today() {
       const target = goal ? Number(goal.target_weight_kg) : null;
       const pct = target != null && start !== target ? Math.max(0, Math.min(1, (start - latest.trend) / (start - target))) : null;
       return (
-        <Link key="weight" to="/progress" className="card pressable stack" style={{ ["--c" as string]: "var(--c-fat)" }}>
+        <Link key="weight" to="/health/weight" className="card pressable stack" style={{ ["--c" as string]: "var(--c-fat)" }}>
           <div className="row nowrap">
             <span className="tile-icon"><Scale size={18} aria-hidden /></span>
             <div className="grow bold">Weight trend</div>
@@ -303,7 +307,7 @@ export function Today() {
       const upcoming = (reminders.data ?? []).filter((r) => r.enabled && r.next_fire_at).sort((a, b) => String(a.next_fire_at).localeCompare(String(b.next_fire_at))).slice(0, 3);
       if (!upcoming.length) return null;
       return (
-        <Card key="reminders" title={<div className="row"><CalendarClock size={18} aria-hidden className="muted" /><h2>Coming up</h2></div>} action={<Link to="/reminders">All</Link>}>
+        <Card key="reminders" title={<div className="row"><CalendarClock size={18} aria-hidden className="muted" /><h2>Coming up</h2></div>} action={<Link to="/me/reminders">All</Link>}>
           <div className="list">
             {upcoming.map((r) => (
               <div key={r.id} className="list-item small" style={{ minHeight: 48, padding: "8px 2px" }}>
@@ -315,41 +319,24 @@ export function Today() {
         </Card>
       );
     })(),
-    partner: (() => {
-      if (!partner) return null;
-      const incoming = (cheers.data ?? []).filter((c) => c.to_user === uid && !c.read_at);
-      const active = (couple.data?.challenges ?? []).find((c) => c.starts_on <= today && c.ends_on >= today);
-      const done = active ? new Set((couple.data?.entries ?? []).filter((e) => e.challenge_id === active.id).map((e) => e.entry_date)).size : 0;
-      return (
-        <Link key="partner" to="/together" className="card pressable stack" style={{ ["--c" as string]: "var(--c-heart)" }}>
-          <div className="row nowrap">
-            <span className="tile-icon"><HeartHandshake size={18} aria-hidden /></span>
-            <div className="grow"><div className="bold">You & {partner.display_name.split(" ")[0]}</div>
-              <div className="small muted">{active ? `${active.title}: ${done} of ${active.target}` : "Start a couple challenge this week"}</div></div>
-            <ChevronRight size={18} className="faint" aria-hidden />
-          </div>
-          {incoming[0] && <div className="cheer small"><span className="emoji" aria-hidden>{incoming[0].emoji ?? "💚"}</span><span className="grow bold">{incoming[0].message}</span></div>}
-        </Link>
-      );
-    })(),
     tomorrow: (
       <Card key="tomorrow" className="soft">
         {tomorrow.data ? (
-          <Link to={`/plan/${addDays(today, 1)}`} className="row nowrap" style={{ textDecoration: "none", color: "inherit" }}>
+          <Link to={`/food/plan/${addDays(today, 1)}`} className="row nowrap" style={{ textDecoration: "none", color: "inherit" }}>
             <span className="tile-icon" style={{ ["--c" as string]: "var(--accent)" }}><Check size={18} aria-hidden /></span>
             <span className="grow small"><span className="bold">Tomorrow is planned</span><br /><span className="muted">{tomorrow.data.content?.meals?.slice(0, 2).map((m) => m.title).join(" · ")}</span></span>
             <ChevronRight size={18} className="faint" aria-hidden />
           </Link>
         ) : (
-          <p className="small muted">Tomorrow's plan will be prepared this evening. <Link to={`/plan/${addDays(today, 1)}`}>Make it now</Link></p>
+          <p className="small muted">Tomorrow's plan will be prepared this evening. <Link to={`/food/plan/${addDays(today, 1)}`}>Make it now</Link></p>
         )}
       </Card>
     ),
     reports: flagged.length > 0 ? (
-      <Card key="reports" title={<div className="row"><FileWarning size={18} aria-hidden style={{ color: "var(--warn)" }} /><h2>Discuss with a doctor</h2></div>} action={<Link to="/reports">All</Link>}>
+      <Card key="reports" title={<div className="row"><FileWarning size={18} aria-hidden style={{ color: "var(--warn)" }} /><h2>Discuss with a doctor</h2></div>} action={<Link to="/health/records">All</Link>}>
         <div className="list">
           {flagged.map((d) => (
-            <Link key={d.document_id} to={`/reports/${d.document_id}`} className="list-item list-link small">
+            <Link key={d.document_id} to={`/health/records/${d.document_id}`} className="list-item list-link small">
               <span className="grow">{d.medical_documents?.lab_name || d.medical_documents?.file_name || "Report"}<br /><span className="muted xs">{d.medical_documents?.report_date ?? ""}</span></span>
               <Chip tone={d.max_severity === "urgent" ? "bad" : "warn"}>{d.max_severity === "urgent" ? "Prompt attention" : "See a doctor"}</Chip>
             </Link>
@@ -360,6 +347,22 @@ export function Today() {
   };
 
   const order = ORDER[part];
+  const tz = profile?.timezone ?? "Asia/Kolkata";
+  const lastWeigh = weights.data?.at(-1);
+  const upcoming = (reminders.data ?? []).filter((r) => r.enabled && r.next_fire_at && Date.parse(String(r.next_fire_at)) - clock < 3_600_000 && Date.parse(String(r.next_fire_at)) > clock - 300_000)
+    .sort((a, b) => String(a.next_fire_at).localeCompare(String(b.next_fire_at)))[0];
+  const top = flagged[0];
+  const loadingCore = plan.isLoading || water.isLoading || targets.isLoading;
+  const now = priorities({
+    part, now: nowHHMM(clock), wake: profile?.wake_time?.slice(0, 5), sleep: profile?.sleep_time?.slice(0, 5),
+    flaggedReport: top ? { id: top.document_id, label: top.medical_documents?.lab_name || top.medical_documents?.file_name || "Report", urgent: top.max_severity === "urgent" } : null,
+    planToday: !!plan.data, planTomorrow: !!tomorrow.data,
+    nextMeal: nextMeal ? { slot: nextMeal.slot, title: nextMeal.title, time: nextMeal.time } : null,
+    waterMl: waterTotal, waterGoalMl: waterGoal,
+    reminderSoon: upcoming ? { title: upcoming.title, at: localTimeOf(String(upcoming.next_fire_at), tz) } : null,
+    daysSinceWeighIn: lastWeigh ? Math.floor((clock - Date.parse(lastWeigh.measured_at)) / 86_400_000) : null,
+    syncHoursAgo: sync.data?.last_sync_at ? (clock - Date.parse(sync.data.last_sync_at)) / 3_600_000 : null,
+  });
 
   return (
     <div className="stack stack-lg">
@@ -367,12 +370,7 @@ export function Today() {
         <div className="grow">
           <span className="eyebrow">{longDate(today)}</span>
           <h1>{GREETING[part]}{first ? `, ${first}` : ""}</h1>
-          {mode && mode !== "none" && <Link to="/connected" className="chip you mode-chip">{MODE_LABEL[mode]} mode</Link>}
         </div>
-        <Link to="/inbox" className="icon-btn" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
-          <Bell size={20} aria-hidden />
-          {unread > 0 && <span className="badge-dot">{unread > 9 ? "9+" : unread}</span>}
-        </Link>
       </header>
 
       <section className="card stack" aria-label="Your briefing from Ojas">
@@ -387,9 +385,29 @@ export function Today() {
           </div>
         </div>
         <div className="ask-chips">
-          {askChips.map((q) => <Link key={q} to={`/assistant?q=${encodeURIComponent(q)}`} className="ask-chip">{q}</Link>)}
+          {askChips.map((q) => <Link key={q} to={`/ask?q=${encodeURIComponent(q)}`} className="ask-chip">{q}</Link>)}
         </div>
       </section>
+
+      {!loadingCore && (
+        <section className="stack" aria-labelledby="now-h">
+          <h2 id="now-h" className={now.length ? "group-title" : "sr-only"}>{now.length ? "Now" : "Priorities"}</h2>
+          {now.length ? (
+            <ol className="list-card priorities" role="list">
+              {now.map((p) => {
+                const inner = (
+                  <>
+                    <span className={`prio-dot ${p.tone}`} aria-hidden />
+                    <span className="grow"><span className="bold" style={{ display: "block" }}>{p.title}</span><span className="small muted">{p.detail}</span></span>
+                    <ChevronRight size={18} className="faint" aria-hidden />
+                  </>
+                );
+                return <li key={p.key}>{p.to.startsWith("#") ? <a href={p.to} className="list-row">{inner}</a> : <Link to={p.to} className="list-row">{inner}</Link>}</li>;
+              })}
+            </ol>
+          ) : <p className="on-track small"><Check size={16} aria-hidden /> You're on track. Nothing needs your attention right now.</p>}
+        </section>
+      )}
 
       <div className="flow">{order.map((k) => sections[k])}</div>
     </div>
@@ -405,6 +423,10 @@ function BodyStat({ icon, color, label, value, sub, pct }: { icon: ReactNode; co
       {pct != null && <div className="meter" style={{ height: 5, marginTop: 4 }}><span style={{ width: `${Math.min(1, pct) * 100}%` }} /></div>}
     </div>
   );
+}
+
+function localTimeOf(iso: string, tz: string): string {
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
 }
 
 function addMinutes(hhmm: string, delta: number): string {

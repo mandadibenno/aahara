@@ -107,11 +107,11 @@ export function PlanPage() {
   return (
     <div className="stack stack-lg">
       <PageHeader eyebrow="Nourish" title="Meal plan" sub="Indian home food, balanced for both of you."
-        actions={<Link to="/grocery" className="btn secondary sm"><ShoppingBasket size={16} aria-hidden /> Grocery</Link>} />
+        actions={<Link to="/food/grocery" className="btn secondary sm"><ShoppingBasket size={16} aria-hidden /> Grocery</Link>} />
 
       <div className="pill-row" role="group" aria-label="Day">
         {days.map((d) => (
-          <button key={d} className="pill" aria-pressed={d === date} onClick={() => nav(`/plan/${d}`)}>
+          <button key={d} className="pill" aria-pressed={d === date} onClick={() => nav(`/food/plan/${d}`)}>
             {d === today ? "Today" : d === addDays(today, 1) ? "Tomorrow" : shortDate(d)}
           </button>
         ))}
@@ -211,7 +211,7 @@ export function PlanPage() {
                       {done ? <span className="chip good"><Check size={14} aria-hidden /> Logged</span> : (
                         <>
                           <Button size="sm" onClick={() => ate(meal)} loading={logging === meal.slot}>Ate as planned</Button>
-                          <Link className="btn ghost sm" to={`/log?slot=${meal.slot}`}>Log something else</Link>
+                          <Link className="btn ghost sm" to={`/food/log?slot=${meal.slot}`}>Log something else</Link>
                         </>
                       )}
                     </div>
