@@ -863,3 +863,68 @@ a.tile:active, .card.pressable:active { transform: scale(0.98); }
   body::before { display: none; }
   .brief-hero { background: none; color: inherit; --text: #000; --muted: #555; }
 }
+
+/* =====================================================================
+   Fun layer: rings, bottle, week strip, sky icon, gold shine
+   ===================================================================== */
+/* Activity rings */
+.rings-row { display: flex; align-items: center; gap: 22px; }
+.ring-stack { position: relative; flex: none; }
+.rs-track { stroke: color-mix(in srgb, var(--c) 16%, transparent); }
+.rs-value { stroke: var(--c); animation: ring-draw 1200ms var(--ease) both; transition: stroke-dashoffset 1000ms var(--ease); }
+:root[data-theme="dark"] .rs-value { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c) 55%, transparent)); }
+@keyframes ring-draw { from { stroke-dashoffset: var(--dash); } }
+.ring-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; flex: 1; }
+.ring-legend li { display: grid; gap: 1px; padding-left: 12px; position: relative; }
+.ring-legend li::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; border-radius: 3px; background: var(--c); }
+.rl-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 650; color: var(--muted); }
+.rl-done { color: #0b0b0c; background: var(--c); border-radius: 50%; padding: 2px; width: 16px; height: 16px; animation: pop-tick 420ms var(--ease-spring) both; }
+@keyframes pop-tick { from { transform: scale(0); } }
+.rl-value { font-family: var(--font-num); font-size: 1.35rem; font-weight: 720; letter-spacing: -0.035em; color: var(--c); line-height: 1.15; }
+.rl-of { font-size: 0.78rem; font-weight: 550; color: var(--faint); letter-spacing: 0; }
+.rings-week { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.streak-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 99px; font-size: 0.78rem; font-weight: 700; color: #0b0b0c; background: var(--gold-grad); box-shadow: 0 6px 16px -10px rgb(217 180 106 / 80%); white-space: nowrap; }
+.streak-pill svg { animation: flicker 2.4s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes flicker { 0%, 100% { transform: scale(1) rotate(0); } 30% { transform: scale(1.12) rotate(-6deg); } 60% { transform: scale(0.96) rotate(4deg); } }
+
+/* Week strip */
+.week-strip { display: flex; gap: 6px; }
+.ws-day { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 0.66rem; font-weight: 750; color: var(--faint); background: var(--surface-2); border: 1px solid var(--border); }
+.ws-day.on { background: var(--gold-grad); color: #0b0b0c; border-color: transparent; }
+.ws-day.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.ws-day.future { opacity: 0.45; }
+
+/* Water bottle */
+.water-bottle { flex: none; overflow: visible; }
+.wb-glass { fill: color-mix(in srgb, var(--c-water) 7%, var(--surface-2)); }
+.wb-water { transition: transform 900ms var(--ease-spring); }
+.wb-wave { fill: var(--c-water); animation: wave 2.6s linear infinite; }
+.wb-wave-back { fill: color-mix(in srgb, var(--c-water) 50%, transparent); animation-duration: 3.8s; animation-direction: reverse; }
+@keyframes wave { to { transform: translateX(36px); } }
+.wb-outline { fill: none; stroke: color-mix(in srgb, var(--c-water) 55%, var(--border-strong)); stroke-width: 2.5; }
+.wb-cap { fill: color-mix(in srgb, var(--c-water) 40%, var(--surface-3)); }
+.wb-shine { stroke: rgb(255 255 255 / 35%); stroke-width: 3; stroke-linecap: round; }
+:root[data-theme="dark"] .water-bottle { filter: drop-shadow(0 0 10px rgb(46 230 242 / 22%)); }
+
+/* Sky icon beside the date */
+.sky-icon { display: inline-grid; place-items: center; color: var(--accent); }
+.sky-icon.sun svg { animation: spin 18s linear infinite; }
+.sky-icon.moon svg { animation: bob 4s ease-in-out infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes bob { 50% { transform: translateY(-2px) rotate(-8deg); } }
+
+/* Gold buttons catch the light now and then */
+:root[data-theme="dark"] .btn.primary, .btn.accent { position: relative; overflow: hidden; isolation: isolate; }
+:root[data-theme="dark"] .btn.primary::after, .btn.accent::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 55%) 50%, transparent 65%);
+  transform: translateX(-120%); animation: sheen 5.5s ease-in-out infinite;
+}
+@keyframes sheen { 0%, 70% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+
+@media (max-width: 380px) { .rings-row { gap: 14px; } .ring-stack { transform: scale(0.88); transform-origin: left center; margin-right: -18px; } }
+@media (prefers-reduced-motion: reduce) {
+  .wb-wave, .sky-icon svg, .streak-pill svg, .btn::after { animation: none !important; }
+}
+:root[data-theme="dark"] .toast { background: #1c1c1f; color: var(--text); border: 1px solid rgb(217 180 106 / 30%); box-shadow: inset 0 1px 0 var(--edge), var(--shadow-lg); }
+:root[data-theme="dark"] .toast .btn { color: var(--accent); border-color: rgb(217 180 106 / 40%); }

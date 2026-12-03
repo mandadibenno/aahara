@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "../components/icons.tsx";
+import { CalendarClock, Check, ChevronRight, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "../components/icons.tsx";
 import { addDays, localDate } from "@core/time.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanMeal } from "@core/planner.ts";
@@ -19,7 +19,9 @@ import { markRitual, useCheckins, useGamification } from "../lib/wellnessData.ts
 import { priorities } from "../lib/priorities.ts";
 import { Alert, Button, Card, Chip, Meter, Ring, Skeleton, useToast } from "../components/ui.tsx";
 
-import { CountUp, Orb } from "../components/brand.tsx";
+import { CountUp, Orb, useCelebrate } from "../components/brand.tsx";
+import { RingLegend, RingStack, SkyIcon, WaterBottle, WeekStrip } from "../components/fun.tsx";
+import { allClosed, ringStates } from "../lib/rings.ts";
 
 export function useToday(): string {
   const { data: profile } = useProfile();
@@ -46,16 +48,17 @@ const GREETING: Record<DayPart, string> = { morning: "Good morning", midday: "Go
 // What matters most changes through the day; the home screen follows.
 // Morning: sleep, breakfast, water. Midday: meals and progress. Evening: dinner, movement, tomorrow. Night: the day's summary and rest.
 const ORDER: Record<DayPart, string[]> = {
-  morning: ["body", "next", "water", "energy", "reminders", "weight", "reports"],
-  midday: ["energy", "next", "water", "body", "reminders", "reports"],
-  evening: ["energy", "next", "body", "tomorrow", "water", "reports"],
-  night: ["energy", "tomorrow", "body", "rituals", "reports"],
+  morning: ["rings", "body", "next", "water", "energy", "reminders", "weight", "reports"],
+  midday: ["rings", "energy", "next", "water", "body", "reminders", "reports"],
+  evening: ["rings", "energy", "next", "body", "tomorrow", "water", "reports"],
+  night: ["rings", "energy", "tomorrow", "body", "rituals", "reports"],
 };
 
 export function Today() {
   const uid = useUserId();
   const qc = useQueryClient();
   const toast = useToast();
+  const celebrate = useCelebrate();
   const today = useToday();
   const clock = useClock();
   const game = useGamification();
@@ -109,6 +112,22 @@ export function Today() {
   const first = profile?.display_name?.split(" ")[0];
   const todayChecks = new Set((checkins.data ?? []).filter((c) => c.checkin_date === today).map((c) => c.habit));
   const activeDates = new Set((checkins.data ?? []).map((c) => c.checkin_date));
+  const streakDays = streak(activeDates, today);
+  const rings = ringStates([
+    { key: "protein", label: "Protein", value: eaten.protein_g, max: t?.protein_g, color: "var(--c-protein)", unit: "g" },
+    { key: "water", label: "Water", value: waterTotal / 1000, max: waterGoal / 1000, color: "var(--c-water)", unit: "L", digits: 1 },
+    { key: "steps", label: "Steps", value: steps ?? NaN, max: profile?.steps_target, color: "var(--c-move)", unit: "" },
+  ]);
+  const closedAll = allClosed(rings);
+
+  // Closing every ring is worth a party, once a day (only when fun features are on).
+  useEffect(() => {
+    if (!game || !closedAll) return;
+    const key = "ojas-rings-closed";
+    if (localStorage.getItem(key) === today) return;
+    localStorage.setItem(key, today);
+    celebrate({ title: "All rings closed", body: "Protein, water and steps all done today." });
+  }, [game, closedAll, today, celebrate]);
 
   // Automatic rituals: reaching the water goal and logging meals count without extra taps.
   useEffect(() => {
@@ -126,6 +145,7 @@ export function Today() {
     const { data, error } = await supabase.from("water_logs").insert({ user_id: uid, amount_ml: ml, log_date: today }).select("id").single();
     if (error) return toast("Couldn't save water.");
     navigator.vibrate?.(8);
+    if (game && waterTotal < waterGoal && waterTotal + ml >= waterGoal) celebrate({ title: "Water goal reached", body: `${(waterGoal / 1000).toFixed(1)} L today. Well done.` });
     void qc.invalidateQueries({ queryKey: ["water"] });
     toast(`+${ml} ml water`, { label: "Undo", run: async () => { await supabase.from("water_logs").delete().eq("id", data.id); void qc.invalidateQueries({ queryKey: ["water"] }); } });
   }
@@ -168,6 +188,19 @@ export function Today() {
       : ["What should I prep for tomorrow?", "How was my week?"];
 
   const sections: Record<string, ReactNode> = {
+    rings: rings.length > 0 ? (
+      <Card key="rings" className="rings-card" title={<div><span className="eyebrow">Your rings</span><h2>{closedAll ? "All closed today" : rings.filter((r) => r.closed).length ? `${rings.filter((r) => r.closed).length} of ${rings.length} closed` : "Let's close them"}</h2></div>}
+        action={game && streakDays > 0 ? <span className="streak-pill"><Flame size={14} aria-hidden /> {streakDays}-day streak</span> : undefined}>
+        <div className="rings-row">
+          <RingStack rings={rings} />
+          <RingLegend rings={rings} />
+        </div>
+        <div className="rings-week">
+          <span className="xs muted">This week</span>
+          <WeekStrip activeDates={activeDates} today={today} />
+        </div>
+      </Card>
+    ) : null,
     energy: (
       <Card key="energy">
         {targets.isLoading ? <Skeleton height={170} /> : targets.error ? (
@@ -214,11 +247,9 @@ export function Today() {
       </Card>
     ),
     water: (
-      <Card key="water" className="tinted" style={{ scrollMarginTop: 24 }}><span id="water" />
+      <Card key="water" className="tinted" style={{ scrollMarginTop: 24, ["--c" as string]: "var(--c-water)" }}><span id="water" />
         <div className="row nowrap" style={{ ["--c" as string]: "var(--c-water)", gap: 16 }}>
-          <Ring value={waterTotal} max={waterGoal} size={76} stroke={8} color="var(--c-water)" label={`${waterTotal} of ${waterGoal} ml water`}>
-            <Droplets size={22} color="var(--c-water)" aria-hidden />
-          </Ring>
+          <WaterBottle value={waterTotal} max={waterGoal} />
           <div className="grow">
             <div className="bold">Water</div>
             <div className="small muted tnum">{(waterTotal / 1000).toFixed(1)} of {(waterGoal / 1000).toFixed(1)} L {waterTotal >= waterGoal ? "· goal reached" : ""}</div>
@@ -234,7 +265,7 @@ export function Today() {
       const habits = habitsForDate(today);
       const done = habits.filter((h) => todayChecks.has(h.key)).length;
       const g = garden(activeDates, today);
-      const days = streak(activeDates, today);
+      const days = streakDays;
       return (
         <Link key="rituals" to="/move/mind" className="card pressable">
           <div className="row nowrap" style={{ ["--c" as string]: "var(--c-fibre)", gap: 14 }}>
@@ -368,7 +399,7 @@ export function Today() {
     <div className="stack stack-lg">
       <header className="topbar">
         <div className="grow">
-          <span className="eyebrow">{longDate(today)}</span>
+          <span className="eyebrow row nowrap" style={{ ["--gap" as string]: "8px" }}><SkyIcon part={part} />{longDate(today)}</span>
           <h1>{GREETING[part]}{first ? `, ${first}` : ""}</h1>
         </div>
       </header>
