@@ -7,23 +7,23 @@ import { Link } from "react-router";
 const RING = "M374.2 247.2 A120 120 0 1 1 276.8 149.8";
 const SPARK = "M0-60C6-18 18-6 60 0C18 6 6 18 0 60C-6 18-18 6-60 0C-18-6-6-18 0-60Z";
 
-/** The mark: a black glass tile, a rainbow ring (your daily rhythm, almost closed) and a white spark of energy. */
+/** The mark: a black tile, a gold ring (your daily rhythm, almost closed) and an ivory spark of energy. */
 export function Mark({ size = 32, tile = true }: { size?: number; tile?: boolean }) {
   const id = `mk${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden focusable="false">
       <defs>
         <linearGradient id={`${id}r`} x1="0.1" y1="0.1" x2="0.9" y2="0.9">
-          <stop offset="0" stopColor="#7C5CFF" /><stop offset="0.5" stopColor="#FF4FA3" /><stop offset="1" stopColor="#FFB020" />
+          <stop offset="0" stopColor="#F3DFA8" /><stop offset="0.5" stopColor="#D2A85A" /><stop offset="1" stopColor="#8E6A2C" />
         </linearGradient>
         <linearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity=".22" /><stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0" stopColor="#fff" stopOpacity=".10" /><stop offset="0.5" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
       </defs>
       {tile && <rect width="512" height="512" rx="120" fill="#0A0A0B" />}
       {tile && <rect width="512" height="512" rx="120" fill={`url(#${id}g)`} />}
       <path d={RING} fill="none" stroke={`url(#${id}r)`} strokeWidth="50" strokeLinecap="round" />
-      <path transform="translate(346 170) scale(1.05)" d={SPARK} fill={tile ? "#FFFFFF" : "currentColor"} />
+      <path transform="translate(346 170) scale(1.05)" d={SPARK} fill={tile ? "#FFF6E0" : "currentColor"} />
     </svg>
   );
 }
@@ -37,7 +37,7 @@ export function Logo({ size = 30 }: { size?: number }) {
   );
 }
 
-/** Ojas, the companion: a softly breathing glass orb. "thinking" spins it while the AI works. */
+/** Ojas, the companion: a softly breathing gold orb. "thinking" spins it while the AI works. */
 export function Orb({ size = 40, state = "live" }: { size?: number; state?: "live" | "thinking" | "still" }) {
   const id = `orb${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
@@ -45,20 +45,20 @@ export function Orb({ size = 40, state = "live" }: { size?: number; state?: "liv
       <svg width={size} height={size} viewBox="0 0 64 64">
         <defs>
           <linearGradient id={`${id}a`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#7C5CFF" />
-            <stop offset="0.55" stopColor="#FF4FA3" />
-            <stop offset="1" stopColor="#FFB020" />
+            <stop offset="0" stopColor="#F6E3B0" />
+            <stop offset="0.5" stopColor="#C9A055" />
+            <stop offset="1" stopColor="#5E4518" />
           </linearGradient>
           <radialGradient id={`${id}b`} cx="35%" cy="25%" r="60%">
-            <stop offset="0" stopColor="#fff" stopOpacity=".75" />
+            <stop offset="0" stopColor="#fff" stopOpacity=".6" />
             <stop offset="1" stopColor="#fff" stopOpacity="0" />
           </radialGradient>
         </defs>
         <g className="orb-core">
           <circle cx="32" cy="32" r="28" fill={`url(#${id}a)`} />
           <circle cx="32" cy="32" r="28" fill={`url(#${id}b)`} />
-          <circle cx="32" cy="32" r="27.25" fill="none" stroke="#fff" strokeOpacity=".45" strokeWidth="1.5" />
-          <path transform="translate(40 38) scale(.17)" d={SPARK} fill="#fff" />
+          <circle cx="32" cy="32" r="27.25" fill="none" stroke="#FFF1CC" strokeOpacity=".5" strokeWidth="1.5" />
+          <path transform="translate(40 38) scale(.17)" d={SPARK} fill="#FFF8E8" />
         </g>
       </svg>
     </span>
@@ -234,7 +234,7 @@ export function CelebrateProvider({ children }: { children: ReactNode }) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     el.width = innerWidth * dpr; el.height = innerHeight * dpr;
     ctx.scale(dpr, dpr);
-    const colors = ["#7C5CFF", "#FF4FA3", "#FF5E57", "#FFB020", "#19C98F", "#2F9BFF", "#0A0A0B"];
+    const colors = ["#ECD39B", "#D9B46A", "#B48F45", "#FFF6E0", "#FF375F", "#A4F02B", "#2EE6F2"];
     const parts = Array.from({ length: 70 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.38,
       vx: (Math.random() - 0.5) * 9, vy: -Math.random() * 11 - 4, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,

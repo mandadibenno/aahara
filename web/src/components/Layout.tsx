@@ -12,17 +12,17 @@ import { initials } from "../lib/format.ts";
 /** The five places everything lives. Order is the mobile tab bar, Ojas in the middle. */
 interface Item { to: string; label: string; icon?: LucideIcon; orb?: boolean; end?: boolean; color?: string }
 const ITEMS: Item[] = [
-  { to: "/", label: "Today", icon: Home, end: true, color: "var(--violet)" },
-  { to: "/food", label: "Food", icon: Salad, color: "var(--mint)" },
+  { to: "/", label: "Today", icon: Home, end: true, color: "var(--gold)" },
+  { to: "/food", label: "Food", icon: Salad, color: "var(--lime)" },
   { to: "/ask", label: "Ojas", orb: true },
-  { to: "/move", label: "Move", icon: Footprints, color: "var(--sky)" },
-  { to: "/health", label: "Health", icon: HeartPulse, color: "var(--coral)" },
+  { to: "/move", label: "Move", icon: Footprints, color: "var(--cyan)" },
+  { to: "/health", label: "Health", icon: HeartPulse, color: "var(--red)" },
 ];
 
 /** Desktop-only shortcuts under the main sections. */
 const ME_ITEMS: Item[] = [
   { to: "/me/family", label: "Family & sharing", icon: Users, color: "var(--pink)" },
-  { to: "/me/reminders", label: "Reminders", icon: Bell, color: "var(--sun)" },
+  { to: "/me/reminders", label: "Reminders", icon: Bell, color: "var(--orange)" },
   { to: "/me", label: "Profile & devices", icon: UserRound, end: true },
   { to: "/me/settings", label: "Settings", icon: Settings },
 ];
