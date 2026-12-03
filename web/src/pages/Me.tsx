@@ -1,7 +1,7 @@
 // You: profile, the people you care for, connected devices and voice, privacy and settings.
 import { Link } from "react-router";
-import { Bell, ChevronRight, Database, Download, LogOut, Mic, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Bell, ChevronRight, Database, Download, LogOut, Mic, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "../components/icons.tsx";
+import type { LucideIcon } from "../components/icons.tsx";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { useProfile, useSyncStatus } from "../lib/hooks.ts";
 import { useVoiceLinked } from "../lib/voice.ts";

@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Smartphone } from "lucide-react";
+import { Smartphone } from "../components/icons.tsx";
 import { addDays } from "@core/time.ts";
 import { DAILY_METRICS } from "@core/wearables.ts";
 import { useExercise, useProfile, useSleep, useSyncStatus, useUserId, useWearableDaily } from "../lib/hooks.ts";

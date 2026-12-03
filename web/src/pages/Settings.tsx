@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, LogOut, Smartphone, Trash2 } from "lucide-react";
+import { Download, LogOut, Smartphone, Trash2 } from "../components/icons.tsx";
 import { useAiUsage, useConsents, useDevices, useGoal, useMemories, useProfile, useSettings, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";

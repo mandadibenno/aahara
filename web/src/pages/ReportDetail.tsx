@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, RefreshCw, Trash2 } from "../components/icons.tsx";
 import { useAnalysis, useDocuments, useLabResults, useProfile, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";

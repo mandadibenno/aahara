@@ -3,8 +3,8 @@ import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Apple, Award, Check, ChefHat, Droplets, Egg, Flame, Footprints, GlassWater, Lightbulb, Moon, PersonStanding, Salad, Sprout, Sun, Utensils, Wind,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+} from "../components/icons.tsx";
+import type { LucideIcon } from "../components/icons.tsx";
 import { addDays } from "@core/time.ts";
 import type { DietTag } from "@core/nutrition.ts";
 import { useProfile, useUserId } from "../lib/hooks.ts";

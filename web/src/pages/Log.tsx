@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Mic, MicOff, Search, Star, Trash2, Type } from "lucide-react";
+import { Camera, Mic, MicOff, Search, Star, Trash2, Type } from "../components/icons.tsx";
 import { FOODS } from "@core/foods-data.ts";
 import { addNutrients, nutrientsFor, roundNutrients, scaleNutrients, zeroNutrients } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";

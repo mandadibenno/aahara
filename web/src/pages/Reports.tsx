@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, Upload } from "lucide-react";
+import { FileText, Upload } from "../components/icons.tsx";
 import { useConsents, useDocuments, useLabResults, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction, sha256File, uploadPrivate } from "../lib/api.ts";

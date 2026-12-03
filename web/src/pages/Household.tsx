@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, HeartHandshake, LogOut } from "lucide-react";
+import { Copy, HeartHandshake, LogOut } from "../components/icons.tsx";
 import { localDate } from "@core/time.ts";
 import { trendSeries } from "@core/weight.ts";
 import { useConsents, useHousehold, useProfile, useUserId, useWeights } from "../lib/hooks.ts";

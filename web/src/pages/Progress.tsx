@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
-import { Flag } from "lucide-react";
+import { Flag } from "../components/icons.tsx";
 import { addDays, localDate } from "@core/time.ts";
 import { bmi, bmiCategoryAsian, detectPlateau, roadmap, trendSeries, weeklyRate } from "@core/weight.ts";
 import { useGoal, useIntakeRange, useProfile, useTargets, useUserId, useWeeklyReports, useWeights } from "../lib/hooks.ts";

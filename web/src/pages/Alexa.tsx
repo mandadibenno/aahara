@@ -1,7 +1,7 @@
 // Alexa: link the Ojas skill to this account, and what you can say.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link2, ShieldCheck } from "lucide-react";
+import { Link2, ShieldCheck } from "../components/icons.tsx";
 import { supabase } from "../lib/supabase.ts";
 import { useConsents } from "../lib/hooks.ts";
 import { contextCall, useVoiceLinked } from "../lib/voice.ts";

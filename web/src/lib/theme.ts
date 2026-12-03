@@ -10,7 +10,7 @@ export function applyTheme(choice: ThemeChoice = getTheme()): void {
   const dark = choice === "dark" || (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   // Match the browser/status bar to the app background.
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#000000" : "#ffffff"));
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#050507" : "#f4f3f8"));
 }
 
 export function setTheme(choice: ThemeChoice): void {

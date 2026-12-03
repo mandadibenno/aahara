@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Brain, History, Plus, Send, Square } from "lucide-react";
+import { Brain, History, Plus, Send, Square } from "../components/icons.tsx";
 import { useConsents, useConversations, useMessages, useProfile } from "../lib/hooks.ts";
 import { streamAssistant } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";

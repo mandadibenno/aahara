@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "lucide-react";
+import { Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "../components/icons.tsx";
 import { addDays } from "@core/time.ts";
 import { formatAmount } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";

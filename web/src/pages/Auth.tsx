@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Route, Routes, useNavigate } from "react-router";
-import { HeartHandshake, ShieldCheck, Sparkles } from "lucide-react";
+import { HeartHandshake, ShieldCheck, Sparkles } from "../components/icons.tsx";
 import { Logo } from "../components/brand.tsx";
 import { supabase } from "../lib/supabase.ts";
 import { appUrl } from "../env.ts";

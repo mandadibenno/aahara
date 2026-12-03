@@ -1,6 +1,6 @@
 // Health overview: what has changed, what needs a look, and where each fact came from.
 import { Link } from "react-router";
-import { ChevronRight, FileText, Pill, Scale, Smartphone, Stethoscope, Upload } from "lucide-react";
+import { ChevronRight, FileText, Pill, Scale, Smartphone, Stethoscope, Upload } from "../components/icons.tsx";
 import { useConditions, useDocuments, useLabResults, useMedications, useSyncStatus, useWeights } from "../lib/hooks.ts";
 import { relativeTime, SEVERITY, shortDate } from "../lib/format.ts";
 import { needsALook, resultText, weightChange } from "../lib/health.ts";

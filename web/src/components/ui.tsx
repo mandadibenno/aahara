@@ -1,7 +1,7 @@
 // Small, accessible UI kit built on the tokens in styles.css.
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "./icons.tsx";
 import { PROVENANCE } from "../lib/format.ts";
 import type { Provenance } from "../lib/types.ts";
 import { Illustration } from "./brand.tsx";

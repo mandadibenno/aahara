@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Printer, Share2 } from "lucide-react";
+import { Printer, Share2 } from "../components/icons.tsx";
 import { addDays } from "@core/time.ts";
 import { buyText, groceryTotals } from "@core/planner.ts";
 import type { FoodLike } from "@core/nutrition.ts";

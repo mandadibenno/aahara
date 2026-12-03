@@ -5,15 +5,25 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 const RING = "M374.2 247.2 A120 120 0 1 1 276.8 149.8";
-const DROP = "M0-54C15-35 31-18 31 0A31 31 0 1 1-31 0C-31-18-15-35 0-54Z";
+const SPARK = "M0-60C6-18 18-6 60 0C18 6 6 18 0 60C-6 18-18 6-60 0C-18-6-6-18 0-60Z";
 
-/** The mark on its own: an almost-closed ring (your daily rhythm) and a golden drop of vitality. */
+/** The mark: a black glass tile, a rainbow ring (your daily rhythm, almost closed) and a white spark of energy. */
 export function Mark({ size = 32, tile = true }: { size?: number; tile?: boolean }) {
+  const id = `mk${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden focusable="false">
-      {tile && <rect width="512" height="512" rx="114" fill="#000000" />}
-      <path d={RING} fill="none" stroke={tile ? "#FBF4E6" : "currentColor"} strokeWidth="46" strokeLinecap="round" />
-      <path transform="translate(346 178) rotate(45) scale(1.2)" d={DROP} fill="#FF3B30" />
+      <defs>
+        <linearGradient id={`${id}r`} x1="0.1" y1="0.1" x2="0.9" y2="0.9">
+          <stop offset="0" stopColor="#7C5CFF" /><stop offset="0.5" stopColor="#FF4FA3" /><stop offset="1" stopColor="#FFB020" />
+        </linearGradient>
+        <linearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity=".22" /><stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {tile && <rect width="512" height="512" rx="120" fill="#0A0A0B" />}
+      {tile && <rect width="512" height="512" rx="120" fill={`url(#${id}g)`} />}
+      <path d={RING} fill="none" stroke={`url(#${id}r)`} strokeWidth="50" strokeLinecap="round" />
+      <path transform="translate(346 170) scale(1.05)" d={SPARK} fill={tile ? "#FFFFFF" : "currentColor"} />
     </svg>
   );
 }
@@ -22,28 +32,33 @@ export function Logo({ size = 30 }: { size?: number }) {
   return (
     <span className="row nowrap" style={{ gap: 10 }}>
       <Mark size={size} />
-      <strong className="display" style={{ fontSize: size * 0.8, letterSpacing: "-0.02em" }}>Ojas</strong>
+      <strong className="display" style={{ fontSize: size * 0.82, letterSpacing: "-0.04em" }}>ojas</strong>
     </span>
   );
 }
 
-/** Ojas, the companion: a softly breathing orb. "thinking" spins it while the AI works. */
+/** Ojas, the companion: a softly breathing glass orb. "thinking" spins it while the AI works. */
 export function Orb({ size = 40, state = "live" }: { size?: number; state?: "live" | "thinking" | "still" }) {
   const id = `orb${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <span className={`orb ${state}`} style={{ width: size, height: size }} aria-hidden>
       <svg width={size} height={size} viewBox="0 0 64 64">
         <defs>
-          <radialGradient id={`${id}a`} cx="35%" cy="30%" r="75%">
-            <stop offset="0" stopColor="#FF6B61" />
-            <stop offset="0.45" stopColor="#D70015" />
-            <stop offset="1" stopColor="#1C1C1E" />
+          <linearGradient id={`${id}a`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#7C5CFF" />
+            <stop offset="0.55" stopColor="#FF4FA3" />
+            <stop offset="1" stopColor="#FFB020" />
+          </linearGradient>
+          <radialGradient id={`${id}b`} cx="35%" cy="25%" r="60%">
+            <stop offset="0" stopColor="#fff" stopOpacity=".75" />
+            <stop offset="1" stopColor="#fff" stopOpacity="0" />
           </radialGradient>
         </defs>
         <g className="orb-core">
           <circle cx="32" cy="32" r="28" fill={`url(#${id}a)`} />
-          <path d="M18 34c4 6 10 9 16 8" stroke="#FFF8EA" strokeOpacity=".75" strokeWidth="3" fill="none" strokeLinecap="round" />
-          <circle cx="24" cy="22" r="5" fill="#FFF8EA" fillOpacity=".55" />
+          <circle cx="32" cy="32" r="28" fill={`url(#${id}b)`} />
+          <circle cx="32" cy="32" r="27.25" fill="none" stroke="#fff" strokeOpacity=".45" strokeWidth="1.5" />
+          <path transform="translate(40 38) scale(.17)" d={SPARK} fill="#fff" />
         </g>
       </svg>
     </span>
@@ -65,7 +80,7 @@ export function PageHeader({ title, eyebrow, sub, actions, back }: { title: Reac
 }
 
 // ---------- Illustrations ----------
-// One family: a soft blob ground, rounded shapes, forest + turmeric with a single domain colour.
+// One family: a soft blob ground, rounded shapes, black and white with bright domain colours.
 export type IlloName = "bowl" | "sprout" | "report" | "watch" | "moon" | "drop" | "chat" | "couple" | "bell" | "trend" | "basket" | "trophy" | "calendar";
 
 const Ground = () => <ellipse cx="80" cy="104" rx="62" ry="10" fill="var(--surface-3)" />;
@@ -219,7 +234,7 @@ export function CelebrateProvider({ children }: { children: ReactNode }) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     el.width = innerWidth * dpr; el.height = innerHeight * dpr;
     ctx.scale(dpr, dpr);
-    const colors = ["#FF3B30", "#000000", "#8E8E93", "#d9694a", "#6c63b5", "#3a87a8"];
+    const colors = ["#7C5CFF", "#FF4FA3", "#FF5E57", "#FFB020", "#19C98F", "#2F9BFF", "#0A0A0B"];
     const parts = Array.from({ length: 70 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.38,
       vx: (Math.random() - 0.5) * 9, vy: -Math.random() * 11 - 4, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, Square } from "lucide-react";
+import { Camera, Square } from "../components/icons.tsx";
 import type { PoseLandmarker } from "@mediapipe/tasks-vision";
 import { supabase } from "../lib/supabase.ts";
 import { useUserId } from "../lib/hooks.ts";

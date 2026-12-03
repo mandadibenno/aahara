@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BellRing, Plus, Trash2 } from "lucide-react";
+import { BellRing, Plus, Trash2 } from "../components/icons.tsx";
 import { useReminders, useSettings, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { enablePush, pushSupported } from "../lib/push.ts";

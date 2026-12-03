@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Bell, Footprints, HeartPulse, Home, Salad, Settings, UserRound, Users } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Bell, Footprints, HeartPulse, Home, Salad, Settings, UserRound, Users } from "./icons.tsx";
+import type { LucideIcon } from "./icons.tsx";
 import { Logo, Orb } from "./brand.tsx";
 import { Loading } from "./ui.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -9,19 +10,19 @@ import { useNotifications, useProfile } from "../lib/hooks.ts";
 import { initials } from "../lib/format.ts";
 
 /** The five places everything lives. Order is the mobile tab bar, Ojas in the middle. */
-interface Item { to: string; label: string; icon?: LucideIcon; orb?: boolean; end?: boolean }
+interface Item { to: string; label: string; icon?: LucideIcon; orb?: boolean; end?: boolean; color?: string }
 const ITEMS: Item[] = [
-  { to: "/", label: "Today", icon: Home, end: true },
-  { to: "/food", label: "Food", icon: Salad },
+  { to: "/", label: "Today", icon: Home, end: true, color: "var(--violet)" },
+  { to: "/food", label: "Food", icon: Salad, color: "var(--mint)" },
   { to: "/ask", label: "Ojas", orb: true },
-  { to: "/move", label: "Move", icon: Footprints },
-  { to: "/health", label: "Health", icon: HeartPulse },
+  { to: "/move", label: "Move", icon: Footprints, color: "var(--sky)" },
+  { to: "/health", label: "Health", icon: HeartPulse, color: "var(--coral)" },
 ];
 
 /** Desktop-only shortcuts under the main sections. */
 const ME_ITEMS: Item[] = [
-  { to: "/me/family", label: "Family & sharing", icon: Users },
-  { to: "/me/reminders", label: "Reminders", icon: Bell },
+  { to: "/me/family", label: "Family & sharing", icon: Users, color: "var(--pink)" },
+  { to: "/me/reminders", label: "Reminders", icon: Bell, color: "var(--sun)" },
   { to: "/me", label: "Profile & devices", icon: UserRound, end: true },
   { to: "/me/settings", label: "Settings", icon: Settings },
 ];
@@ -68,15 +69,15 @@ export function Layout() {
     <div className="shell">
       <nav className="nav" aria-label="Main">
         <Link to="/" className="brand" aria-label="Ojas home"><Logo size={30} /></Link>
-        {ITEMS.map(({ to, label, icon: Icon, orb, end }) => (
-          <NavLink key={to} to={to} end={end} className={orb ? "orb-tab" : ""}>
+        {ITEMS.map(({ to, label, icon: Icon, orb, end, color }) => (
+          <NavLink key={to} to={to} end={end} className={orb ? "orb-tab" : ""} style={color ? ({ "--c": color } as CSSProperties) : undefined}>
             <span className="icon-wrap">{orb ? <Orb size={orb ? 30 : 26} state="still" /> : Icon ? <Icon size={22} strokeWidth={1.9} aria-hidden /> : null}</span>
             <span>{orb ? "Ask Ojas" : label}</span>
           </NavLink>
         ))}
         <span className="nav-section" aria-hidden>You</span>
-        {ME_ITEMS.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className="desktop-only">
+        {ME_ITEMS.map(({ to, label, icon: Icon, end, color }) => (
+          <NavLink key={to} to={to} end={end} className="desktop-only" style={color ? ({ "--c": color } as CSSProperties) : undefined}>
             <span className="icon-wrap">{Icon && <Icon size={20} strokeWidth={1.9} aria-hidden />}</span>
             <span>{label}</span>
           </NavLink>

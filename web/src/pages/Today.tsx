@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, Droplets, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "../components/icons.tsx";
 import { addDays, localDate } from "@core/time.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanMeal } from "@core/planner.ts";

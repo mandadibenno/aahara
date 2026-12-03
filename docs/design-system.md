@@ -1,6 +1,16 @@
 # Ojas brand and design system
 
-> **2026-12 healthcare rebuild, user decision:** black, white and red. Black and white with greys for hierarchy; red (`#d70015`, `#ff453a` in dark mode) is the single accent for highlights, the calorie ring, priorities and anything flagged. Type is the system font: SF Pro on Apple devices (Apple's licence doesn't allow bundling it in a web or Android app), with Inter as the bundled fallback elsewhere. Headings are bold and tight, and buttons are pills. Navigation is five places (Today, Food, Ask Ojas, Move, Health) plus Me. The tokens live in `web/src/styles.css`. Later sections describe earlier palettes and are kept for history.
+> **Current look (2026-12-03, user decision): glass and colour.** Black and white carry the structure: text, primary buttons and the logo tile. Colour is for joy and meaning.
+>
+> - **Glass:** cards, lists, the tab dock and sheets are frosted glass (`backdrop-filter: blur(22px) saturate(180%)`, translucent fill, bright top edge) floating over slowly drifting colour blobs.
+> - **Palette:** violet `#7c5cff` (accent), pink `#ff4fa3`, coral `#ff5e57`, sun `#ffb020`, mint `#19c98f`, sky `#2f9bff`, lime `#8bd534`. Each area keeps its own hue: Today violet, Food mint, Move sky, Health coral; water sky, protein pink, carbs sun, fat violet, fibre lime, energy orange.
+> - **Icons:** Phosphor duotone (two-tone). `npm run gen:icons -w web` generates them into `web/src/components/icon-shapes.ts`, so only the one weight we draw is bundled. To add an icon, add it to the map in `web/scripts/gen-icons.mjs`, regenerate, and export it from `components/icons.tsx`.
+> - **Logo:** a black glass tile with a violet→pink→sun ring and a white spark. The Ojas orb is a glossy gradient ball with the same spark. `npm run icons -w web` regenerates the app icons from `public/favicon.svg` and `public/logo-fullbleed.svg`.
+> - **Fun:** springy presses, staggered card entrances, glowing priority dots, colour confetti.
+> - **Fallbacks:** solid surfaces when `backdrop-filter` is unsupported or `prefers-reduced-transparency` is set; nothing drifts under `prefers-reduced-motion`.
+> - **Type:** the system font (SF Pro on Apple devices; Apple's licence doesn't allow bundling it), with Inter as the bundled fallback.
+>
+> Tokens live in `web/src/styles.css` (the "Glass and colour layer" is at the end). Later sections describe earlier looks and are kept for history.
 
 ## Name
 
