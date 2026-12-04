@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "./supabase.ts";
 import { callFunction } from "./api.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
+import type { JournalEntry, Vital } from "./logs.ts";
 import type {
   ConsentKind, DocumentAnalysis, FoodLog, Goal, HouseholdMember, LabResult, MealPlanRow, MedicalDocument, Profile, Reminder, Settings, TargetsResult,
 } from "./types.ts";
@@ -375,5 +376,29 @@ export function useMessages(conversationId: string | null) {
     queryFn: () => rows<{ id: string; role: "user" | "assistant"; content: string; created_at: string }[]>(
       supabase.from("ai_messages").select("id, role, content, created_at").eq("conversation_id", conversationId!).order("created_at"),
     ),
+  });
+}
+
+/** Your own home readings (vitals) from the last `days` days, newest first. Shared readings from a partner are excluded. */
+export function useVitals(days = 30) {
+  const uid = useUserId();
+  return useQuery({
+    queryKey: ["vitals", uid, days],
+    enabled: !!uid,
+    queryFn: async () => (await rows<Vital[]>(
+      supabase.from("vitals").select("*").eq("user_id", uid).gte("measured_at", new Date(Date.now() - days * 86_400_000).toISOString()).order("measured_at", { ascending: false }).limit(2000),
+    )).sort((a, b) => b.measured_at.localeCompare(a.measured_at)),
+  });
+}
+
+/** Your private journal (symptoms, mood, digestion, cycle, notes) from the last `days` days, newest first. */
+export function useJournal(days = 30) {
+  const uid = useUserId();
+  return useQuery({
+    queryKey: ["journal", uid, days],
+    enabled: !!uid,
+    queryFn: async () => (await rows<JournalEntry[]>(
+      supabase.from("journal_entries").select("*").eq("user_id", uid).gte("logged_at", new Date(Date.now() - days * 86_400_000).toISOString()).order("logged_at", { ascending: false }).limit(2000),
+    )).sort((a, b) => b.logged_at.localeCompare(a.logged_at)),
   });
 }

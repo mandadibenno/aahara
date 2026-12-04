@@ -112,7 +112,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
   for (let i = 0; i < eligible.length; i++) contexts.push(await memberContext(a, eligible[i], req.date, labels[i]));
   const foods = await loadFoods(a, eligible);
   // Food rules from each person's labs and conditions, enforced below whatever the AI returns.
-  const rules = new Map<string, FoodRule[]>(contexts.map((c) => [c.id, foodRulesFor({ labs: c.labs, conditions: c.conditions, today: req.date })]));
+  const rules = new Map<string, FoodRule[]>(contexts.map((c) => [c.id, foodRulesFor({ labs: c.labs, conditions: c.conditions, today: req.date, vitals: c.readings })]));
   const custom = [...foods.values()].filter((f) => f.key.startsWith("u_"));
 
   const content = [

@@ -70,14 +70,14 @@ sequenceDiagram
 | Trigger (lab or condition) | Food rule |
 |---|---|
 | HbA1c ≥ 6.5% or fasting glucose ≥ 126 mg/dl, or diabetes | No added sugar, sweets, sweetened tea or refined flour; white rice and poha ≤ 150 g raw a day; sweet fruit ≤ 150 g |
-| HbA1c 5.7–6.4% or fasting glucose 100–125, or prediabetes / PCOS | No sweets or sweetened tea; added sugar ≤ 10 g; white rice ≤ 200 g raw |
+| HbA1c 5.7–6.4% or fasting glucose 100–125 (lab, or a home fasting average from 3+ readings in 30 days), or prediabetes / PCOS | No sweets or sweetened tea; added sugar ≤ 10 g; white rice ≤ 200 g raw |
 | High triglycerides | No sweets, sweetened drinks or fried snacks; added sugar ≤ 10 g |
 | High LDL, total or non-HDL cholesterol, or heart disease | No fried snacks, butter or full-cream milk; ghee ≤ 5 g |
 | Low HDL | No fried snacks or refined flour |
 | High uric acid, or gout | No mutton, prawns, sardine or mackerel |
 | High potassium, or eGFR < 45 | No coconut water, banana, dates, potato, sweet potato, spinach or amaranth |
 | eGFR < 60, high creatinine, or kidney disease | No pickle or salty snacks (protein is left to the doctor) |
-| Hypertension | No pickle or salty snacks |
+| Hypertension, or a home blood pressure average ≥ 135/85 (3+ readings, last 2 weeks) | No pickle or salty snacks |
 | Fatty liver | No sweets, sweetened drinks or fried snacks; added sugar ≤ 10 g |
 
 - **Only for that person.** In a shared meal, each person's portion follows their own rules. Calorie and protein targets and medicines are never changed by a rule.
@@ -90,6 +90,15 @@ sequenceDiagram
 - **Where they are used:** plans and the assistant get them as context; the assistant and daily and weekly notes reply in the chosen language (screens stay English); conditions drive the health food rules; medicines get reminders at the times entered.
 - **Pregnancy and breastfeeding:** no calorie deficit or surplus is ever planned, adaptive expenditure is not used (weight change is expected), the database refuses a new weight-loss goal, and AI notes are told not to suggest weight loss.
 - **Today adapts:** a wind-down nudge in the hour before bedtime for people who want better sleep or sleep badly; a prompt to add an HbA1c result when someone with diabetes has none from the last six months; and a prompt to finish the health profile for people who joined before it existed.
+
+## Daily logs
+
+- **Two tables.** `vitals` holds home readings (blood pressure, glucose, heart rate, SpO₂, temperature) in fixed units (mmHg, mg/dL, bpm, %, °C); the app converts mmol/L and °F on entry and display. `journal_entries` holds symptoms (with severity), mood/stress/energy, digestion (Bristol scale and tags), cycle flow and notes.
+- **Database checks** refuse impossible values (a diastolic above the systolic, 98.6 entered as °C, SpO₂ over 100) and entries missing what their kind needs.
+- **Source labels.** Typed entries are `self_reported`, source `app`. Device readings are `wearable` with the device's source and id; people can delete them but not edit them, so they always match the device. Only the server can write device readings.
+- **Assessment by rules, not AI.** `core/vitals.ts` grades each reading against AHA (blood pressure), ADA (glucose) and WHO/NHS (fever, oxygen, pulse) ranges and says what to do next. Dangerous readings, and symptoms or notes that match emergency red flags, show a Call 112 button; words about self-harm show Tele-MANAS (14416). The assistant answers those messages with the same guidance straight away, without AI.
+- **Privacy.** Vitals are shared with a partner only under the existing heart sharing switch. The journal is never shared with anyone; the assistant sees the last week of it only in your own private chat.
+- **Where logs are used.** Home blood pressure and fasting sugar averages (never a single reading) add food rules; plans and the assistant see recent readings; the Logs screen filters by kind and 7/30/90 days, draws a trend for one vital, and exports the filtered entries as CSV (cells that a spreadsheet would run as a formula are neutralised). Account export includes both tables.
 
 ## Wearable data flow
 

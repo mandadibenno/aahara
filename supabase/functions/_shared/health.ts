@@ -10,6 +10,8 @@ import { addDays, ageOn, localDate } from "./core/time.ts";
 import { FOODS } from "./core/foods-data.ts";
 import { foodRulesFor, LAB_MAX_AGE_DAYS } from "./core/foodRules.ts";
 import type { FoodRule } from "./core/foodRules.ts";
+import { homeAverage, VITAL_META } from "./core/vitals.ts";
+import type { DatedReading, VitalKind } from "./core/vitals.ts";
 import type { FoodLike } from "./core/nutrition.ts";
 import { HttpError } from "./http.ts";
 import type { Admin } from "./supabase.ts";
@@ -226,6 +228,9 @@ export interface MemberContext {
   labs: { code: string; name: string; value: number | null; unit: string | null; flag: string; severity: string; date: string; provenance: string }[];
   conditions: string[];
   medications: string[];
+  readings: DatedReading[];
+  /** The date the readings are relative to (the plan or chat day). */
+  readingsToday: string;
   memories: { kind: string; content: string }[];
   recentDishes: string[];
 }
@@ -235,7 +240,7 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
   const targets = await computeTargets(a, userId, date);
   const yest = addDays(date, -1);
   const from7 = addDays(date, -7);
-  const [intake, wear, sleepRows, ex, labs, conds, meds, mems, plans] = await Promise.all([
+  const [intake, wear, sleepRows, ex, labs, conds, meds, mems, plans, readings] = await Promise.all([
     dailyIntake(a, userId, yest, yest),
     a.from("wearable_daily").select("date, metric, value").eq("user_id", userId).gte("date", from7).lte("date", yest),
     a.from("sleep_sessions").select("sleep_date, asleep_minutes").eq("user_id", userId).gte("sleep_date", from7).lte("sleep_date", date),
@@ -245,6 +250,7 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
     a.from("medications").select("name, dose, frequency").eq("user_id", userId).eq("active", true),
     a.from("ai_memories").select("kind, content").eq("user_id", userId).eq("active", true).order("updated_at", { ascending: false }).limit(25),
     a.from("meal_plans").select("content").contains("member_ids", [userId]).gte("plan_date", from7).lt("plan_date", date).eq("status", "ready"),
+    homeReadings(a, [userId], date, () => profile.timezone),
   ]);
   const avg = (metric: string) => {
     const v = (wear.data ?? []).filter((w) => w.metric === metric).map((w) => Number(w.value));
@@ -283,6 +289,8 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
     labs: latestLabs.map((l) => ({ code: l.test_code, name: l.test_name, value: l.value == null ? null : Number(l.value), unit: l.unit, flag: l.flag, severity: l.severity, date: l.collected_on, provenance: l.provenance })),
     conditions: (conds.data ?? []).map((c) => `${c.name}${c.status === "suspected" ? " (suspected)" : ""}`),
     medications: (meds.data ?? []).map((m) => [m.name, m.dose, m.frequency].filter(Boolean).join(" ")),
+    readings: readings.get(userId) ?? [],
+    readingsToday: date,
     memories: mems.data ?? [],
     recentDishes: [...dishes].slice(0, 40),
   };
@@ -316,6 +324,7 @@ export function contextText(m: MemberContext): string {
       ? `Labs (latest each; provenance in brackets): ${m.labs.map((l) => `${l.name} ${l.value ?? "?"} ${l.unit ?? ""} ${l.flag !== "normal" ? `[${l.flag}, ${l.severity}]` : ""} (${l.date}, ${l.provenance})`).join("; ")}.`
       : "Labs: none uploaded.",
     `Conditions: ${m.conditions.join(", ") || "none recorded"}. Medicines (do not change): ${m.medications.join(", ") || "none recorded"}.`,
+    readingsText(m.readings, m.readingsToday),
     m.memories.length ? `Remembered preferences: ${m.memories.map((x) => x.content).join(" | ")}` : "",
     m.recentDishes.length ? `Dishes planned in the last 7 days (vary from these): ${m.recentDishes.join(", ")}.` : "",
   ];
@@ -365,6 +374,35 @@ export const FOOD_CATALOG = FOODS.map((f) =>
   `${f.key} | ${f.name} | per ${f.unit === "pc" ? "piece" : `100 ${f.unit}`}: ${Math.round(f.kcal)} kcal, P ${f.protein_g}, C ${f.carbs_g}, F ${f.fat_g}, fibre ${f.fibre_g} | ${f.category} | ${f.diet}${f.allergens.length ? ` | allergens: ${f.allergens.join(",")}` : ""}`
 ).join("\n");
 
+/** Home readings from the last 30 days for these people, dated in each person's time zone. */
+export async function homeReadings(a: Admin, ids: string[], today: string, tzOf: (id: string) => string): Promise<Map<string, DatedReading[]>> {
+  const out = new Map<string, DatedReading[]>(ids.map((id) => [id, []]));
+  if (!ids.length) return out;
+  const since = new Date(Date.parse(`${addDays(today, -31)}T00:00:00Z`)).toISOString();
+  const { data, error } = await a.from("vitals").select("user_id, kind, value, value2, context, measured_at").in("user_id", ids).gte("measured_at", since).order("measured_at");
+  if (error) throw error;
+  for (const v of data ?? []) {
+    out.get(v.user_id)?.push({ kind: v.kind as VitalKind, value: Number(v.value), value2: v.value2 == null ? null : Number(v.value2), context: v.context, date: localDate(new Date(v.measured_at), tzOf(v.user_id)) });
+  }
+  return out;
+}
+
+/** One line of context: averages of recent home readings. Empty when there are none. */
+export function readingsText(rows: DatedReading[], today: string): string {
+  const parts: string[] = [];
+  const bp = homeAverage(rows, "bp", today, 14, 1);
+  if (bp) parts.push(`BP avg ${bp.value}/${bp.value2} mmHg (${bp.count})`);
+  const fasting = homeAverage(rows, "glucose", today, 30, 1, "fasting");
+  if (fasting) parts.push(`fasting glucose avg ${fasting.value} mg/dL (${fasting.count})`);
+  const after = homeAverage(rows, "glucose", today, 30, 1, "after_meal");
+  if (after) parts.push(`after-meal glucose avg ${after.value} mg/dL (${after.count})`);
+  for (const k of ["heart_rate", "spo2", "temperature"] as const) {
+    const last = rows.filter((r) => r.kind === k).at(-1);
+    if (last && last.date > addDays(today, -7)) parts.push(`latest ${VITAL_META[k].name.toLowerCase()} ${last.value} ${VITAL_META[k].unit} (${last.date})`);
+  }
+  return parts.length ? `Home readings (self-measured, last 2-4 weeks): ${parts.join("; ")}.` : "";
+}
+
 /**
  * Health food rules (core/foodRules.ts) for each of these people, from their recent labs and current
  * conditions. Used to keep ingredient swaps safe for everyone at the table. Only the person themself
@@ -373,11 +411,13 @@ export const FOOD_CATALOG = FOODS.map((f) =>
 export async function foodRulesForPeople(a: Admin, ids: string[], today: string): Promise<Map<string, FoodRule[]>> {
   const out = new Map<string, FoodRule[]>(ids.map((id) => [id, []]));
   if (!ids.length) return out;
-  const [labs, conds] = await Promise.all([
+  const [labs, conds, tzs] = await Promise.all([
     a.from("lab_results").select("user_id, test_code, value, flag, collected_on").in("user_id", ids)
       .gte("collected_on", addDays(today, -LAB_MAX_AGE_DAYS)).lte("collected_on", today),
     a.from("health_conditions").select("user_id, name, status").in("user_id", ids).neq("status", "resolved"),
+    a.from("profiles").select("id, timezone").in("id", ids),
   ]);
+  const readings = await homeReadings(a, ids, today, (id) => tzs.data?.find((p) => p.id === id)?.timezone ?? "Asia/Kolkata");
   if (labs.error) throw labs.error;
   if (conds.error) throw conds.error;
   for (const id of ids) {
@@ -385,6 +425,7 @@ export async function foodRulesForPeople(a: Admin, ids: string[], today: string)
       today,
       labs: (labs.data ?? []).filter((l) => l.user_id === id).map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
       conditions: (conds.data ?? []).filter((c) => c.user_id === id).map((c) => c.name),
+      vitals: readings.get(id) ?? [],
     }));
   }
   return out;

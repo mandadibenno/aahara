@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { aiModel, aiProvider, anthropic, backupAvailable, backupModel, checkBudget, geminiThinking, geminiUnavailable, recordUsage, SAFETY_RULES, toHttpError } from "../_shared/ai.ts";
 import { matchDataQuestion } from "../_shared/core/dataAnswers.ts";
+import { symptomAlert } from "../_shared/core/vitals.ts";
 import { answerIntent, offlineSnapshot } from "../_shared/dataAnswers.ts";
 import { BLOCKED, generateStream, jsonSchema, systemInstruction, usageOf } from "../_shared/gemini.ts";
 import type { Content, Part } from "../_shared/gemini.ts";
@@ -30,6 +31,28 @@ const ASSISTANT_SYSTEM =
 - Kitchen and groceries: you can see what's at home and the week's shopping list. For "what can I cook with what's at home", suggest dishes that mostly use what's there (expiring items first) and say what's missing. For a cheaper list, suggest specific swaps of listed ingredients and say they can apply a swap in Grocery (tap the item, then Alternatives). You cannot change the list, stock or plan yourself: never say you did. Quantities on the list are calculated from the plan; prices are only the ones they entered, so never invent prices.
 
 ${SAFETY_RULES}`;
+
+/** The person's own journal from the last 7 days (symptoms, mood, digestion), for this private chat only. */
+async function journalContext(a: Admin, userId: string, now: Date): Promise<string> {
+  const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const { data } = await a.from("journal_entries").select("kind, logged_at, name, severity, mood, stress, energy, stool, tags").eq("user_id", userId)
+    .in("kind", ["symptom", "mood", "digestion"]).gte("logged_at", since).order("logged_at", { ascending: false }).limit(30);
+  if (!data?.length) return "";
+  const sev = ["", "mild", "moderate", "severe"];
+  const day = (t: string) => t.slice(0, 10);
+  const symptoms = data.filter((e) => e.kind === "symptom").map((e) => `${e.name} (${sev[e.severity ?? 0]}, ${day(e.logged_at)})`);
+  const moods = data.filter((e) => e.kind === "mood");
+  const avg = (k: "mood" | "stress" | "energy") => {
+    const v = moods.map((m) => m[k]).filter((x): x is number => x != null);
+    return v.length ? (v.reduce((s, x) => s + x, 0) / v.length).toFixed(1) : null;
+  };
+  const gut = data.filter((e) => e.kind === "digestion").flatMap((e) => e.tags ?? []);
+  return [
+    symptoms.length ? `Symptoms logged (last 7 days): ${symptoms.join("; ")}.` : "",
+    moods.length ? `Mood check-ins: ${moods.length}, average mood ${avg("mood")}/5${avg("stress") ? `, stress ${avg("stress")}/5` : ""}${avg("energy") ? `, energy ${avg("energy")}/5` : ""}.` : "",
+    gut.length ? `Digestion notes: ${[...new Set(gut)].join(", ")}.` : "",
+  ].filter(Boolean).join("\n");
+}
 
 /** What's at home and still to buy this week, so the assistant can help with cooking and shopping questions. */
 async function kitchenContext(a: Admin, userId: string, today: string): Promise<string> {
@@ -80,11 +103,13 @@ serve(async (req) => {
   // Questions about saved meals, groceries and reminders are answered from the data: no AI, so they
   // work when Gemini is busy, and need no AI consent or budget.
   const lookup = matchDataQuestion(text);
+  // Emergencies are recognised by rules, not AI, and answered at once: no consent, budget or model needed.
+  const alert = symptomAlert(text);
   // Everything before the AI call runs side by side: done one after another, these lookups
   // added a second or more before the first word.
   const [, , { data: prof }] = await Promise.all([
-    lookup ? null : requireConsent(a, user.id, ["ai_processing"]),
-    lookup ? null : checkBudget(a, user.id),
+    lookup || alert ? null : requireConsent(a, user.id, ["ai_processing"]),
+    lookup || alert ? null : checkBudget(a, user.id),
     a.from("profiles").select("timezone").eq("id", user.id).single(),
   ]);
   const tz = prof?.timezone ?? "Asia/Kolkata";
@@ -113,13 +138,16 @@ serve(async (req) => {
   const sse = (obj: unknown) => encoder.encode(`data: ${JSON.stringify(obj)}
 
 `);
-  if (lookup) {
-    const [{ id }, reply] = await Promise.all([conversation, answerIntent(a, user.id, lookup, tz, now)]);
+  if (lookup || alert) {
+    const [{ id }, reply] = await Promise.all([
+      conversation,
+      alert ? Promise.resolve(`${alert.title}. ${alert.message}\n\n${alert.call.label}: ${alert.call.number}`) : answerIntent(a, user.id, lookup!, tz, now),
+    ]);
     await Promise.all([
       a.from("ai_messages").insert({ conversation_id: id, user_id: user.id, role: "assistant", content: reply }),
       a.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", id),
     ]);
-    const body = new Blob([sse({ type: "text", text: reply }), sse({ type: "source", text: "From your saved data" }), sse({ type: "done", conversation_id: id })]);
+    const body = new Blob([sse({ type: "text", text: reply }), sse({ type: "source", text: alert ? "Safety guidance" : "From your saved data" }), sse({ type: "done", conversation_id: id })]);
     return new Response(body.stream(), { headers: { ...corsHeaders(req), "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Conversation-Id": id } });
   }
 
@@ -132,7 +160,7 @@ serve(async (req) => {
     planFor(today),
     planFor(addDays(today, 1)),
   ]);
-  const kitchen = await kitchenContext(a, user.id, today).catch(() => "");
+  const [kitchen, journal] = await Promise.all([kitchenContext(a, user.id, today).catch(() => ""), journalContext(a, user.id, now).catch(() => "")]);
   const meals = (p: { content: { meals?: { time: string; title: string }[] } }) => (p.content.meals ?? []).map((m) => `${m.time} ${m.title}`).join("; ");
   const context = [
     languageInstruction(ctx.profile.language).trim(),
@@ -145,6 +173,7 @@ serve(async (req) => {
     plan?.content ? `Today's plan: ${meals(plan)}.` : "No plan for today.",
     nextPlan?.content ? `Tomorrow's plan: ${meals(nextPlan)}.` : "No plan for tomorrow yet.",
     kitchen,
+    journal,
   ].filter(Boolean).join("\n");
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [

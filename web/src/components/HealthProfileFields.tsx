@@ -75,7 +75,7 @@ export function LifeStageField({ value, onChange }: { value: Profile["life_stage
 }
 
 /** Single choice as wrapping chips; tapping the chosen one again clears it (every answer is optional). */
-function OneOf<T extends string>({ label, value, onChange, options }: { label: string; value: T | null; onChange: (v: T | null) => void; options: { value: T; label: string }[] }) {
+export function OneOf<T extends string>({ label, value, onChange, options }: { label: string; value: T | null; onChange: (v: T | null) => void; options: { value: T; label: string }[] }) {
   return (
     <div className="row" role="group" aria-label={label} style={{ ["--gap" as string]: "8px" }}>
       {options.map((o) => (

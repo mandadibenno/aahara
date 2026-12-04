@@ -31,7 +31,7 @@ const ME_ITEMS: Item[] = [
 const SECTIONS: { prefix: string; label: string; tabs: { to: string; label: string; end?: boolean }[] }[] = [
   { prefix: "/food", label: "Food", tabs: [{ to: "/food", label: "Plan", end: true }, { to: "/food/log", label: "Log" }, { to: "/food/grocery", label: "Grocery" }, { to: "/food/kitchen", label: "Kitchen" }] },
   { prefix: "/move", label: "Move", tabs: [{ to: "/move", label: "Activity & sleep", end: true }, { to: "/move/coach", label: "Coach" }, { to: "/move/mind", label: "Mind & habits" }] },
-  { prefix: "/health", label: "Health", tabs: [{ to: "/health", label: "Overview", end: true }, { to: "/health/records", label: "Records" }, { to: "/health/weight", label: "Weight" }] },
+  { prefix: "/health", label: "Health", tabs: [{ to: "/health", label: "Overview", end: true }, { to: "/health/logs", label: "Logs" }, { to: "/health/records", label: "Records" }, { to: "/health/weight", label: "Weight" }] },
 ];
 
 function SectionTabs({ path }: { path: string }) {

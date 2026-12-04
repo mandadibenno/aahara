@@ -10,6 +10,8 @@
 import type { FoodLike } from "./nutrition.ts";
 import type { DayPlan } from "./planner.ts";
 import { addDays } from "./time.ts";
+import { homeAverage } from "./vitals.ts";
+import type { DatedReading } from "./vitals.ts";
 
 export type RuleId =
   | "diabetes" | "prediabetes" | "triglycerides" | "cholesterol" | "low_hdl"
@@ -40,6 +42,8 @@ export interface HealthFacts {
   conditions: string[];
   /** The day being planned. Labs older than LAB_MAX_AGE_DAYS before it are not used. */
   today: string;
+  /** Home readings (blood pressure, glucose); averages over recent weeks can add a rule. */
+  vitals?: DatedReading[];
 }
 
 export const LAB_MAX_AGE_DAYS = 548; // about 18 months
@@ -175,6 +179,13 @@ export function foodRulesFor(h: HealthFacts): FoodRule[] {
   }
   const cr = high("creatinine");
   if (cr) add("kidney", why("Creatinine", cr));
+
+  // Home readings: an average over several days, never a single reading.
+  const bp = homeAverage(h.vitals ?? [], "bp", h.today, 14);
+  if (bp && (bp.value >= 135 || (bp.value2 ?? 0) >= 85)) add("blood_pressure", `Home blood pressure average ${bp.value}/${bp.value2} (${bp.count} readings, last 2 weeks)`);
+  const fasting = homeAverage(h.vitals ?? [], "glucose", h.today, 30, 3, "fasting");
+  if (fasting && fasting.value >= 126) add("diabetes", `Fasting glucose average ${fasting.value} mg/dL (${fasting.count} readings, last 30 days)`);
+  else if (fasting && fasting.value >= 100) add("prediabetes", `Fasting glucose average ${fasting.value} mg/dL (${fasting.count} readings, last 30 days)`);
 
   for (const c of h.conditions) {
     const text = c.toLowerCase();

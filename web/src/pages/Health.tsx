@@ -1,7 +1,8 @@
 // Health overview: what has changed, what needs a look, and where each fact came from.
 import { Link } from "react-router";
-import { ChevronRight, FileText, Pill, Salad, Scale, Smartphone, Stethoscope, Upload } from "../components/icons.tsx";
-import { useConditions, useDocuments, useLabResults, useMedications, useSyncStatus, useWeights } from "../lib/hooks.ts";
+import { ChevronRight, FileText, HeartPulse, Pill, Salad, Scale, Smartphone, Stethoscope, Upload } from "../components/icons.tsx";
+import { useConditions, useDocuments, useLabResults, useMedications, useSyncStatus, useVitals, useWeights } from "../lib/hooks.ts";
+import { assess, localDate, LOG_LABEL, savedUnits, vitalText } from "../lib/logs.ts";
 import { relativeTime, SEVERITY, shortDate, todayLocal } from "../lib/format.ts";
 import { foodRulesFor } from "@core/foodRules.ts";
 import { needsALook, resultText, weightChange } from "../lib/health.ts";
@@ -24,6 +25,8 @@ export function Health() {
   const meds = useMedications();
   const conditions = useConditions();
   const sync = useSyncStatus();
+  const vitals = useVitals(30);
+  const lastReading = vitals.data?.[0];
 
   const loading = docs.isLoading || labs.isLoading;
   const flagged = needsALook(labs.data ?? []);
@@ -38,6 +41,7 @@ export function Health() {
     today: todayLocal(),
     labs: labs.data.map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
     conditions: conditions.data.filter((c) => c.status !== "resolved").map((c) => c.name),
+    vitals: (vitals.data ?? []).map((v) => ({ kind: v.kind, value: Number(v.value), value2: v.value2 == null ? null : Number(v.value2), context: v.context, date: localDate(v.measured_at) })),
   }) : [];
 
   return (
@@ -93,6 +97,15 @@ export function Health() {
       )}
 
       <section className="bento" aria-label="Your health at a glance">
+        <Tile to="/health/logs" icon={<HeartPulse size={16} aria-hidden />} color="var(--c-heart)" label="Daily logs">
+          {vitals.isLoading ? <Skeleton height={40} /> : lastReading ? (
+            <>
+              <span className="tile-value num" style={{ fontSize: "1.35rem" }}>{vitalText(lastReading, savedUnits())}</span>
+              <span className="small muted">{LOG_LABEL[lastReading.kind]} · {assess(lastReading).label} · {relativeTime(lastReading.measured_at)}</span>
+            </>
+          ) : <span className="small muted">Log blood pressure, sugar, symptoms, mood and more.</span>}
+        </Tile>
+
         <Tile to="/health/weight" icon={<Scale size={16} aria-hidden />} color="var(--c-energy)" label="Weight">
           {weights.isLoading ? <Skeleton height={40} /> : latestWeight ? (
             <>

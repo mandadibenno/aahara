@@ -14,6 +14,7 @@ const OWNED: [table: string, column: string][] = [
   ["daily_summaries", "user_id"], ["weekly_reports", "user_id"], ["share_grants", "owner_id"], ["audit_log", "user_id"],
   ["habit_checkins", "user_id"], ["mindful_sessions", "user_id"], ["achievements", "user_id"],
   ["couple_challenge_entries", "user_id"], ["encouragements", "from_user"],
+  ["vitals", "user_id"], ["journal_entries", "user_id"],
 ];
 
 async function allRows(a: Admin, table: string, column: string, userId: string) {

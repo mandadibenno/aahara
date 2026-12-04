@@ -71,6 +71,16 @@ const store: Record<string, Record<string, unknown>[]> = {
   kitchen_events: [],
   daily_summaries: [{ user_id: ME, summary_date: d(-1), content: { note: { headline: "Yesterday you hit your protein target and walked 7,800 steps.", went_well: [], to_improve: [], tomorrow_focus: ["Add a glass of water before lunch", "Keep dinner before 8:30 pm"] } } }],
   weekly_reports: [],
+  vitals: [
+    ...[[-6, 138, 88], [-5, 134, 86], [-4, 141, 90], [-3, 132, 84], [-2, 136, 87], [-1, 129, 83], [0, 127, 82]].map(([n, sys, dia]) => ({ id: `bp${n}`, user_id: ME, kind: "bp", measured_at: iso(d(n), "07:15"), value: sys, value2: dia, context: null, note: n === -4 ? "After a rushed morning" : null, provenance: "self_reported", source: "app", external_id: null })),
+    ...[[-5, 108], [-3, 102], [-1, 97]].map(([n, v]) => ({ id: `gl${n}`, user_id: ME, kind: "glucose", measured_at: iso(d(n), "06:50"), value: v, value2: null, context: "fasting", note: null, provenance: "self_reported", source: "app", external_id: null })),
+    { id: "spo-1", user_id: ME, kind: "spo2", measured_at: iso(d(-1), "22:10"), value: 97, value2: null, context: null, note: null, provenance: "wearable", source: "Health Connect", external_id: "hc-demo-1" },
+  ],
+  journal_entries: [
+    { id: "je1", user_id: ME, kind: "symptom", logged_at: iso(d(-2), "15:30"), name: "Headache", severity: 2, mood: null, stress: null, energy: null, stool: null, flow: null, tags: [], note: "Skipped lunch", provenance: "self_reported", source: "app" },
+    { id: "je2", user_id: ME, kind: "mood", logged_at: iso(d(-1), "21:00"), name: null, severity: null, mood: 4, stress: 2, energy: 3, stool: null, flow: null, tags: [], note: null, provenance: "self_reported", source: "app" },
+    { id: "je3", user_id: ME, kind: "digestion", logged_at: iso(today, "07:40"), name: null, severity: null, mood: null, stress: null, energy: null, stool: 4, flow: null, tags: ["Bloating"], note: null, provenance: "self_reported", source: "app" },
+  ],
   medical_documents: [],
   document_analyses: [],
   lab_results: [
