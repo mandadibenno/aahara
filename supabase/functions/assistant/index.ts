@@ -138,7 +138,7 @@ serve(async (req) => {
   const config = await loadConfig(a);
   const base = config.routes.find((r) => r.task === "assistant")?.effort ?? "low";
   const effort = chatEffort(text, base);
-  const { routing } = await routeFor(a, "assistant", { effort });
+  const { routing } = await routeFor(a, "assistant", { effort, userIds: [user.id] });
   const cancel = new AbortController();
   req.signal?.addEventListener("abort", () => cancel.abort(), { once: true });
 

@@ -35,6 +35,12 @@ describe("AI configuration", () => {
     await asUser(db, ADMIN, () => rows("update public.ai_providers set billing_tier = 'free', allow_health_data = false where provider = 'gemini'"));
   });
 
+  it("lets nobody mark an account as synthetic from the app", async () => {
+    await expect(asUser(db, USER, () => rows("insert into public.synthetic_accounts (user_id) values ($1)", [USER]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, ADMIN, () => rows("insert into public.synthetic_accounts (user_id) values ($1)", [USER]))).rejects.toThrow(/permission denied/);
+    expect(await asUser(db, USER, () => rows("select * from public.synthetic_accounts"))).toHaveLength(0);
+  });
+
   it("doesn't let admins rewrite protected columns or make themselves admins from the app", async () => {
     await expect(asUser(db, ADMIN, () => rows("update public.ai_providers set provider = 'x'"))).rejects.toThrow(/permission denied/);
     await expect(asUser(db, USER, () => rows("insert into public.app_admins (user_id) values ($1)", [USER]))).rejects.toThrow(/permission denied/);

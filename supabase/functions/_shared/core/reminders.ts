@@ -83,7 +83,7 @@ export function evaluateReminder(r: ReminderRow, ctx: ReminderContext): Reminder
 
   if (!r.enabled) return skip("disabled");
   // Medication reminders always go out: they follow a prescription, not our heuristics.
-  if (r.kind === "medication") return send(r.body || "Time for your prescribed medicine.", "/reminders");
+  if (r.kind === "medication") return send(r.body || "Time for your prescribed medicine.", "/me/reminders");
   if (ctx.quietHours && inTimeRange(t, ctx.quietHours.start, ctx.quietHours.end)) return skip("quiet hours");
 
   const frac = wakingFraction(t, ctx.wakeTime, ctx.sleepTime);
@@ -92,30 +92,30 @@ export function evaluateReminder(r: ReminderRow, ctx: ReminderContext): Reminder
     case "meal": {
       if (r.meal_slot && ctx.loggedSlotsToday.includes(r.meal_slot)) return skip("already logged");
       const plan = ctx.plannedMeal ? `Planned: ${ctx.plannedMeal.title}. ${ctx.plannedMeal.summary}` : "Log it with a photo when you eat.";
-      return send(r.body || plan, "/today");
+      return send(r.body || plan, "/");
     }
     case "water": {
       const expected = ctx.waterTargetMl * frac;
       if (ctx.waterMlToday >= expected - 250) return skip("on pace");
       const behind = Math.round((expected - ctx.waterMlToday) / 50) * 50;
-      return send(`You're at ${fmt(ctx.waterMlToday)} of ${fmt(ctx.waterTargetMl)} ml. About ${fmt(behind)} ml would put you back on pace.`, "/today");
+      return send(`You're at ${fmt(ctx.waterMlToday)} of ${fmt(ctx.waterTargetMl)} ml. About ${fmt(behind)} ml would put you back on pace.`, "/");
     }
     case "walk": {
-      if (ctx.stepsToday == null) return send(r.body || "A 10-15 minute walk now keeps your day on track.", "/activity");
+      if (ctx.stepsToday == null) return send(r.body || "A 10-15 minute walk now keeps your day on track.", "/move");
       const expected = ctx.stepsTarget * frac;
       if (ctx.stepsToday >= expected) return skip("on pace");
       const gap = Math.max(500, Math.round((expected - ctx.stepsToday) / 100) * 100);
-      return send(`${fmt(ctx.stepsToday)} steps so far. A ${Math.min(30, Math.max(10, Math.round(gap / 100)))}-minute walk (~${fmt(gap)} steps) gets you back on pace.`, "/activity");
+      return send(`${fmt(ctx.stepsToday)} steps so far. A ${Math.min(30, Math.max(10, Math.round(gap / 100)))}-minute walk (~${fmt(gap)} steps) gets you back on pace.`, "/move");
     }
     case "weigh_in":
       if (ctx.weighedToday) return skip("already weighed");
-      return send(r.body || "Weigh yourself before breakfast, after the toilet, in light clothes.", "/progress");
+      return send(r.body || "Weigh yourself before breakfast, after the toilet, in light clothes.", "/health/weight");
     case "workout":
       if (ctx.workedOutToday) return skip("already worked out");
       return send(r.body || "Time for today's workout. Your plan is ready in Ojas.", "/move/workouts");
     case "food_log":
       if (ctx.foodLogsToday >= 3) return skip("enough logged");
-      return send(r.body || "A quick photo of today's meals keeps tomorrow's plan accurate.", "/log");
+      return send(r.body || "A quick photo of today's meals keeps tomorrow's plan accurate.", "/food/log");
     default:
       return send(r.body || r.title);
   }

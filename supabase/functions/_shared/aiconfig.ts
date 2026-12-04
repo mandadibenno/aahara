@@ -19,6 +19,8 @@ export interface AiConfig {
   settings: Settings;
   prices: Price[];
   bench: BenchStat[];
+  /** Test accounts that hold only made-up data (table synthetic_accounts, set by an admin in SQL). */
+  synthetic: Set<string>;
   loadedAt: number;
 }
 
@@ -52,13 +54,14 @@ export async function loadConfig(a: Admin): Promise<AiConfig> {
   loading ??= (async () => {
     try {
       const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
-      const [prov, routes, settings, prices, bench] = await Promise.all([
+      const [prov, routes, settings, prices, bench, synthetic] = await Promise.all([
         a.from("ai_providers").select("provider, enabled, model, fast_model, billing_tier, allow_health_data"),
         a.from("ai_routes").select("task, primary_provider, fallback_providers, allow_fallback, effort, enabled"),
         a.from("ai_settings").select("monthly_budget_usd, default_user_budget_usd, hard_stop, data_mode, auto_route").eq("id", 1).maybeSingle(),
         a.from("ai_prices").select("model, provider, effective_from, input_per_m, cached_input_per_m, cache_write_per_m, output_per_m"),
         a.from("ai_benchmark_results").select("run_id, task, provider, ok, score, latency_ms, cost_usd, created_at").gte("created_at", since)
           .order("created_at", { ascending: false }).limit(3000),
+        a.from("synthetic_accounts").select("user_id"),
       ]);
       if (prov.error) console.error("ai config: providers", prov.error.message);
       const providers: ProviderConfig[] = PROVIDERS.map((p) => {
@@ -89,6 +92,7 @@ export async function loadConfig(a: Admin): Promise<AiConfig> {
           : DEFAULT_SETTINGS,
         prices: (prices.data ?? []).map((p) => ({ ...p, input_per_m: Number(p.input_per_m), cached_input_per_m: Number(p.cached_input_per_m), cache_write_per_m: Number(p.cache_write_per_m), output_per_m: Number(p.output_per_m) })) as Price[],
         bench: summariseBench(bench.data ?? []),
+        synthetic: new Set((synthetic.data ?? []).map((r) => r.user_id as string)),
         loadedAt: Date.now(),
       };
       return cache;
@@ -133,14 +137,20 @@ export function noteSuccess(p: ProviderId) {
   breakers.delete(p);
 }
 
-export async function routeFor(a: Admin, task: string, opts: { inputs?: Modality[]; fast?: boolean; effort?: Effort } = {}): Promise<{ routing: Routing; config: AiConfig }> {
+/** True only when the request concerns people and every one of them is a synthetic test account. */
+export const onlySynthetic = (config: Pick<AiConfig, "synthetic">, userIds: string[] | undefined) =>
+  !!userIds?.length && userIds.every((u) => config.synthetic.has(u));
+
+export async function routeFor(a: Admin, task: string, opts: { inputs?: Modality[]; fast?: boolean; effort?: Effort; userIds?: string[] } = {}): Promise<{ routing: Routing; config: AiConfig }> {
   const config = await loadConfig(a);
+  // Made-up data may go to any enabled provider; anything touching a real person keeps the health-data rules.
+  const settings = onlySynthetic(config, opts.userIds) ? { ...config.settings, data_mode: "synthetic" as const } : config.settings;
   const routing = route({
     task,
     inputs: opts.inputs?.length ? opts.inputs : ["text"],
     providers: config.providers,
     route: config.routes.find((r) => r.task === task) ?? null,
-    settings: config.settings,
+    settings,
     bench: config.bench,
     cooling: cooling(),
     fast: opts.fast,

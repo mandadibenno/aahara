@@ -166,6 +166,9 @@ describe("understanding what you say", () => {
     expect(resolveFood("paneer", FOODS)?.key).toBe("paneer");
     expect(resolveFood("onions", FOODS)?.key).toBe("onion");
     expect(resolveFood("unicorn steak", FOODS)).toBeNull();
+    const chutney = { key: "mint_chutney", name: "Mint-coriander chutney", unit: "g" as const, kind: "dish" };
+    expect(resolveFood("coriander", [chutney])).toBeNull();
+    expect(resolveFood("mint chutney", [chutney])?.key).toBe("mint_chutney");
   });
 });
 

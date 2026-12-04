@@ -425,6 +425,8 @@ export function resolveFood<F extends FoodLike & { aliases?: string[]; kind?: st
     else if (names.some((n) => n.startsWith(`${qs} `) || n.startsWith(`${q} `))) score = 60;
     else if (qs.split(" ").every((w) => words.includes(w))) score = 40;
     if (!score) continue;
+    // A dish only matches by its own name: "coriander" must not become "Mint-coriander chutney".
+    if (f.kind === "dish" && score < 60) continue;
     if (f.kind === "dish") score -= 15;
     score -= Math.min(10, f.name.length / 10);
     if (score > bestScore) { best = f; bestScore = score; }
