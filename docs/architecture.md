@@ -6,7 +6,7 @@
 |---|---|---|
 | Web app | React 19, TypeScript, Vite, TanStack Query, React Router, Recharts, Workbox | All screens, offline app shell, push subscription, voice capture (Web Speech API), image downscaling before upload |
 | Shared core | Pure TypeScript (`supabase/functions/_shared/core`) | BMR/TDEE/adaptive expenditure, calorie floors, weight trend, plateau, roadmap, plan balancing, lab safety rules, reminder logic, wearable validation and de-duplication, food table. Imported by both the web app (`@core/*`) and the Edge Functions, so both always compute the same numbers. |
-| Database | Supabase Postgres 17 | 39 tables, Row Level Security on every table, RPCs for households, sharing, consent and the task queue |
+| Database | Supabase Postgres 17 (production `aahara`; staging `ojas-staging`, see staging.md) | 39 tables, Row Level Security on every table, RPCs for households, sharing, consent and the task queue |
 | Storage | Supabase Storage | Private buckets `medical-documents` and `food-photos`, one folder per user |
 | Edge Functions | Deno | AI calls, the background agent, wearable ingestion, device pairing, export and deletion |
 | Scheduler | Supabase Cron (pg_cron + pg_net) | Calls `agent-tick` every 5 minutes |

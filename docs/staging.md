@@ -1,0 +1,48 @@
+# Staging (ojas-staging)
+
+| | |
+|---|---|
+| Project | `ojas-staging`, ref `matqqfivsgqjekdlfkjh`, Mumbai (ap-south-1), organisation Benno |
+| URL | https://matqqfivsgqjekdlfkjh.supabase.co |
+| Database | All migrations applied (63 tables, RLS on every table, 154 reference foods, 2 private buckets, 4 cron jobs) |
+| Functions | account, agent-tick, agent-worker, alexa, analyze-report, assistant, context, device-link, estimate-food, generate-plan, kitchen, targets, wearable-ingest |
+| Web app | `npm run dev:staging -w web` → http://localhost:5175 (reads `web/.env.staging.local`, which is not committed) |
+
+Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects and are not touched by anything here. The Supabase CLI in this folder is linked to **staging**; production commands must name `--remote=wknasvbjrsjtaqfonytn` explicitly.
+
+## Deploying to staging
+
+```bash
+npx -y supabase@3.4.0 db push --remote=matqqfivsgqjekdlfkjh --yes
+npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant context device-link estimate-food generate-plan kitchen targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
+```
+
+## Secrets you set yourself
+
+Dashboard → ojas-staging → Edge Functions → Secrets. Never commit these or paste them into chat.
+
+| Name | Needed for | Value |
+|---|---|---|
+| `AI_PROVIDER` | All AI | `anthropic` (default) or `gemini` |
+| `ANTHROPIC_API_KEY` | Claude (and the benchmark) | From console.anthropic.com |
+| `GEMINI_API_KEY` | Gemini (and the benchmark) | A **paid-tier** key (free-tier terms are not acceptable for medical data) |
+| `CRON_SECRET` | Background agent, reminders | A new random value for staging: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `VAPID_KEYS` | Push notifications | Run `node_modules/deno/deno.exe run scripts/gen-vapid.ts`; paste the private JSON here |
+| `VAPID_CONTACT` | Push notifications | `mailto:` followed by your email |
+| `APP_ORIGINS` | Browser access | `http://localhost:5175` (any localhost port is always allowed) |
+| `ALEXA_SKILL_ID` | Optional | Only if you create a separate staging Alexa skill |
+| `AI_EFFORT_PLAN` | Optional | `low` on the free plan (150-second function limit) |
+
+`SUPABASE_URL` and the secret keys are provided to functions automatically.
+
+Then, in the SQL editor of **ojas-staging**, store two Vault secrets so the cron job can call the agent:
+
+```sql
+select vault.create_secret('https://matqqfivsgqjekdlfkjh.supabase.co', 'aahara_project_url');
+select vault.create_secret('<the same value as CRON_SECRET>', 'aahara_cron_secret');
+```
+
+## Web app settings
+
+- In `web/.env.staging.local`, set `VITE_VAPID_PUBLIC_KEY` to the public key printed by `gen-vapid.ts`.
+- Dashboard → Authentication → URL configuration: Site URL `http://localhost:5175`, and add `http://localhost:5175/**` to the redirect URLs.
