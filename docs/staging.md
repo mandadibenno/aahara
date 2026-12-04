@@ -60,13 +60,13 @@ The staging site is a static build hosted on Cloudflare Pages, so it works with 
 | | |
 |---|---|
 | Pages project | `ojas-staging` → https://ojas-staging.pages.dev |
-| Custom address | https://ojas-staging.pramodbenno.in (CNAME at Hostinger → `ojas-staging.pages.dev`) |
+| Custom address | https://app.pramodbenno.in (CNAME at Hostinger → `ojas-staging.pages.dev`). During the testing period this address shows **staging**; to give it back to production, point the CNAME at `mandadibenno.github.io` again. |
 | Build | `cd web` then `npm run build:staging` (reads `web/.env.staging.local`; adds `_redirects` and security headers, and `noindex` so search engines skip it) |
 | Deploy | `npx -y wrangler@4 pages deploy dist --project-name ojas-staging --branch main` from `web` |
 
-`APP_ORIGINS` on ojas-staging lists both addresses. Production (app.pramodbenno.in on GitHub Pages) is separate and unchanged.
+`APP_ORIGINS` on ojas-staging lists both addresses. The production Supabase project (aahara) is unchanged; its website build on GitHub Pages stays deployed at mandadibenno.github.io but is not reachable at app.pramodbenno.in while the CNAME points to Cloudflare.
 
-In ojas-staging → Authentication → URL configuration: Site URL `https://ojas-staging.pramodbenno.in`; redirect URLs `https://ojas-staging.pramodbenno.in/**`, `https://ojas-staging.pages.dev/**` and `http://localhost:5175/**`.
+In ojas-staging → Authentication → URL configuration: Site URL `https://app.pramodbenno.in`; redirect URLs `https://app.pramodbenno.in/**`, `https://ojas-staging.pages.dev/**` and `http://localhost:5175/**`.
 
 ## Notifications
 
