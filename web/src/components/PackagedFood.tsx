@@ -63,7 +63,7 @@ export function ScanPanel({ ownFoods, onFood }: { ownFoods: OwnFoodRow[]; onFood
     setBusy("label");
     setError(null);
     try {
-      const path = await uploadPrivate("food-photos", uid, await downscaleImage(file, 2000));
+      const path = await uploadPrivate("food-photos", uid, await downscaleImage(file, 2000, 0.88));
       const r = await callFunction<{ draft: PackagedDraft; warnings: string[]; unclear: string[] }>("estimate-food", { label_photo_path: path });
       setCheck({ ...r, draft: { ...r.draft, barcode: isBarcode(code) ? code : null } });
     } catch (e) {

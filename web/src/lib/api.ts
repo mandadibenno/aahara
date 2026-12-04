@@ -96,17 +96,28 @@ export async function sha256File(file: File): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Shrinks large phone photos before upload (faster, cheaper AI calls). */
-export async function downscaleImage(file: File, max = 1600): Promise<File> {
-  if (!file.type.startsWith("image/") || file.size < 600_000) return file;
-  const bitmap = await createImageBitmap(file);
+/**
+ * Re-encodes every photo before upload: at most `max` px on the long side, JPEG. Faster uploads and AI calls,
+ * less storage, and the re-encode drops EXIF metadata such as the phone's GPS location. 1280 px is above what
+ * OpenAI and Gemini use for a food photo (both work at about 768 px on the short side); labels pass 2000 so
+ * small print stays readable. If the browser can't decode the format, the original is uploaded unchanged.
+ */
+export async function downscaleImage(file: File, max = 1280, quality = 0.82): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return file;
+  }
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
-  return blob ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" }) : file;
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", quality));
+  return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
 }
 
 /** Undoes something the assistant did (only rows it created, only your own). */

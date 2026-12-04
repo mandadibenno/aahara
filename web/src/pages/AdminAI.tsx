@@ -11,12 +11,12 @@ import { Alert, Button, Card, Chip, Loading, Segmented, Stat, Switch } from "../
 import { PageHeader } from "../components/brand.tsx";
 import { relativeTime } from "../lib/format.ts";
 import {
-  benchTable, ms, perUserMonthly, runBenchmark, saveProvider, saveRoute, saveSettings, savePrice, testProviders, tokens, usd,
-  useAiStats, useAiStatus, useAlerts, useBenchResults, useIsAdmin, usePrices, useRoutes,
+  benchTable, bytes, ms, perUserMonthly, runBenchmark, saveProvider, saveRoute, saveSettings, savePrice, testProviders, tokens, usd,
+  useAiStats, useAiStatus, useAlerts, useBenchResults, useIsAdmin, usePrices, useRoutes, useStorageStats,
 } from "../lib/aiAdmin.ts";
 import type { PriceRow, ProviderStatus, Settings } from "../lib/aiAdmin.ts";
 
-type Tab = "usage" | "providers" | "routing" | "budgets" | "benchmark";
+type Tab = "usage" | "storage" | "providers" | "routing" | "budgets" | "benchmark";
 
 export function AdminAI() {
   const admin = useIsAdmin();
@@ -34,10 +34,11 @@ export function AdminAI() {
     <div className="stack stack-lg">
       <PageHeader back="/me" title="AI administration" sub="Usage, cost, routing and safeguards for every AI feature." />
       <Segmented<Tab> label="Section" value={tab} onChange={setTab} options={[
-        { value: "usage", label: "Usage" }, { value: "providers", label: "Providers" }, { value: "routing", label: "Routing" },
+        { value: "usage", label: "Usage" }, { value: "storage", label: "Storage" }, { value: "providers", label: "Providers" }, { value: "routing", label: "Routing" },
         { value: "budgets", label: "Budgets" }, { value: "benchmark", label: "Benchmark" },
       ]} />
       {tab === "usage" && <Usage />}
+      {tab === "storage" && <Storage />}
       {tab === "providers" && <Providers />}
       {tab === "routing" && <Routing />}
       {tab === "budgets" && <Budgets />}
@@ -49,7 +50,7 @@ export function AdminAI() {
 function useRefresh() {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["ai_admin_status", "ai_routes", "ai_prices", "admin_ai_stats", "ai_alerts"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["ai_admin_status", "ai_routes", "ai_prices", "admin_ai_stats", "ai_alerts", "admin_storage_stats"]) void qc.invalidateQueries({ queryKey: [k] });
   };
 }
 
@@ -164,6 +165,61 @@ function Usage() {
           </div>
         ) : <p className="small muted">No alerts this month.</p>}
       </Card>
+    </div>
+  );
+}
+
+// ---- Storage ----
+
+function Storage() {
+  const st = useStorageStats();
+  if (st.isLoading) return <Loading />;
+  if (st.error) return <Alert tone="bad">{(st.error as Error).message}</Alert>;
+  const s = st.data!;
+  const files = s.buckets.reduce((n, b) => n + Number(b.bytes), 0);
+  const people = s.by_user.filter((u) => u.user_id);
+  const label = (b: string) => (b === "food-photos" ? "Food photos" : b === "medical-documents" ? "Medical documents" : b);
+  return (
+    <div className="stack stack-lg">
+      <div className="grid-2">
+        <Stat label="Database" value={bytes(s.database_bytes)} sub="all tables and indexes" />
+        <Stat label="Files" value={bytes(files)} sub={`${s.buckets.reduce((n, b) => n + Number(b.files), 0)} files`} />
+      </div>
+      <Card title="Files by type">
+        {s.buckets.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Bucket</th><th className="num">Files</th><th className="num">Size</th><th className="num">Average</th></tr></thead>
+              <tbody>{s.buckets.map((b) => (
+                <tr key={b.bucket}><td>{label(b.bucket)}</td><td className="num">{b.files}</td><td className="num">{bytes(b.bytes)}</td><td className="num">{bytes(b.files ? b.bytes / b.files : 0)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="small muted">No files uploaded yet.</p>}
+      </Card>
+      <Card title="Files per person">
+        {people.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Person</th><th className="num">Files</th><th className="num">Photos</th><th className="num">Documents</th><th className="num">Total</th></tr></thead>
+              <tbody>{people.map((u) => (
+                <tr key={u.user_id}><td>{u.name}</td><td className="num">{u.files}</td><td className="num">{bytes(u.photo_bytes)}</td><td className="num">{bytes(u.document_bytes)}</td><td className="num">{bytes(u.bytes)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="small muted">Appears once people upload photos or reports.</p>}
+      </Card>
+      <Card title="Largest tables">
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Table</th><th className="num">Rows (approx.)</th><th className="num">Size</th></tr></thead>
+            <tbody>{s.tables.map((x) => (
+              <tr key={x.table}><td>{x.table}</td><td className="num">{Number(x.rows).toLocaleString("en-IN")}</td><td className="num">{bytes(x.bytes)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </Card>
+      <p className="xs muted">Sizes only: no file names or contents are shown. Compare with your Supabase plan's quota under Dashboard → Organization → Usage.</p>
     </div>
   );
 }

@@ -217,6 +217,16 @@ const RPC: Record<string, unknown> = {
     { household_id: HOUSE, household_name: "Our home", shared_planning: true, member_id: PARTNER, display_name: "Ravi Rao", role: "member", is_me: false, shared_with_me: ["summary", "activity"], shared_by_me: ["summary"] },
   ],
   ai_spend_this_month: 0,
+  // Design preview only: fictional sizes for the admin storage tab.
+  admin_storage_stats: {
+    database_bytes: 24_600_000,
+    tables: [{ table: "food_logs", bytes: 2_400_000, rows: 3100 }, { table: "ai_usage", bytes: 1_100_000, rows: 412 }, { table: "wearable_daily", bytes: 900_000, rows: 1800 }],
+    buckets: [{ bucket: "food-photos", files: 86, bytes: 14_200_000 }, { bucket: "medical-documents", files: 4, bytes: 2_900_000 }],
+    by_user: [
+      { user_id: ME, name: "Asha Rao", files: 61, bytes: 12_100_000, photo_bytes: 9_200_000, document_bytes: 2_900_000 },
+      { user_id: PARTNER, name: "Ravi Rao", files: 29, bytes: 5_000_000, photo_bytes: 5_000_000, document_bytes: 0 },
+    ],
+  },
   // Design preview only: fictional numbers for the admin AI page.
   admin_ai_stats: {
     totals: { requests: 412, ok: 401, failed: 7, refused: 1, cached: 3, fallbacks: 5, cost: 0.41, list_cost: 0.63, input_tokens: 820000, output_tokens: 190000, reasoning_tokens: 52000, cached_tokens: 310000, avg_latency_ms: 2300, avg_first_token_ms: 780, users: 2 },

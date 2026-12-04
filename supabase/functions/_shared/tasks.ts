@@ -45,7 +45,7 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
         onlySlot: (t.payload.only_slot as MealSlot) ?? null,
       });
       // A week is planned one day at a time, in order, so each day can vary from the days before it.
-      const next = ((t.payload.then_dates as string[] | undefined) ?? []).filter((d) => /^d{4}-d{2}-d{2}$/.test(d));
+      const next = ((t.payload.then_dates as string[] | undefined) ?? []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
       if (next.length) {
         const { data: queued, error } = await a.from("agent_tasks").insert({
           kind: "daily_plan", user_id: t.user_id, household_id: t.household_id, target_date: next[0],
@@ -76,11 +76,11 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
     }
     case "daily_summary":
       if (!t.user_id || !t.target_date) throw new HttpError(400, "daily_summary needs user and date");
-      await dailySummary(a, t.user_id, t.target_date);
-      return { ok: true };
+      // Nothing logged or synced that day: no AI call, no note.
+      return (await dailySummary(a, t.user_id, t.target_date)) ? { ok: true } : { skipped: "nothing logged" };
     case "weekly_report":
       if (!t.user_id || !t.target_date) throw new HttpError(400, "weekly_report needs user and date");
-      await weeklyReport(a, t.user_id, t.target_date);
+      if (!(await weeklyReport(a, t.user_id, t.target_date))) return { skipped: "nothing logged this week" };
       await notify(a, t.user_id, "weekly_report", { title: "Your weekly report is ready", body: "See how the week went and what to focus on next.", url: "/health/weight", tag: "weekly" });
       return { ok: true };
     case "analyze_document": {

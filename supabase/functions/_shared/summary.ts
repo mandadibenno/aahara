@@ -77,11 +77,13 @@ async function dayMetrics(a: Admin, userId: string, date: string, tz: string) {
   };
 }
 
-export async function dailySummary(a: Admin, userId: string, date: string): Promise<void> {
-  await checkBudget(a, userId);
+/** Writes the day's note. Returns false, without calling the AI, when nothing was logged or synced that day. */
+export async function dailySummary(a: Admin, userId: string, date: string): Promise<boolean> {
   const profile = await loadProfile(a, userId);
-  const targets = await computeTargets(a, userId, date, false);
   const metrics = await dayMetrics(a, userId, date, profile.timezone);
+  if (!hasActivity(metrics)) return false;
+  await checkBudget(a, userId);
+  const targets = await computeTargets(a, userId, date, false);
   const { data } = await structured({
     admin: a,
     task: "daily_summary",
@@ -95,20 +97,28 @@ export async function dailySummary(a: Admin, userId: string, date: string): Prom
   const { memory_suggestions, ...note } = data;
   await a.from("daily_summaries").upsert({ user_id: userId, summary_date: date, content: { metrics, targets: targets.targets, note } }, { onConflict: "user_id,summary_date" });
   await rememberSuggestions(a, userId, memory_suggestions);
+  return true;
 }
 
-export async function weeklyReport(a: Admin, userId: string, weekStart: string): Promise<void> {
-  await checkBudget(a, userId);
+/** True when the day has anything to write about: food, water, steps, sleep or exercise. */
+export function hasActivity(m: { intake: unknown; water_ml: number; steps: number | null; sleep_min: number | null; exercise: string[] }): boolean {
+  return !!m.intake || m.water_ml > 0 || m.steps != null || m.sleep_min != null || m.exercise.length > 0;
+}
+
+/** Writes the week's report. Returns false, without calling the AI, when nothing was logged all week. */
+export async function weeklyReport(a: Admin, userId: string, weekStart: string): Promise<boolean> {
   const profile = await loadProfile(a, userId);
   const weekEnd = addDays(weekStart, 6);
-  const targets = await computeTargets(a, userId, addDays(weekEnd, 1), false);
   const days = await Promise.all(Array.from({ length: 7 }, (_, i) => dayMetrics(a, userId, addDays(weekStart, i), profile.timezone)));
+  const series = await weightSeries(a, userId, profile.timezone, 60);
+  if (!days.some(hasActivity) && !series.some((s) => s.date >= weekStart && s.date <= weekEnd)) return false;
+  await checkBudget(a, userId);
+  const targets = await computeTargets(a, userId, addDays(weekEnd, 1), false);
   const logged = days.filter((d) => d.intake && d.intake.entries >= 3);
   const avg = (xs: (number | null | undefined)[]) => {
     const v = xs.filter((x): x is number => x != null);
     return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null;
   };
-  const series = await weightSeries(a, userId, profile.timezone, 60);
   const inWeek = series.filter((s) => s.date >= weekStart && s.date <= weekEnd);
   const metrics = {
     week: `${weekStart} to ${weekEnd}`,
@@ -147,4 +157,5 @@ export async function weeklyReport(a: Admin, userId: string, weekStart: string):
   const { memory_suggestions, ...note } = data;
   await a.from("weekly_reports").upsert({ user_id: userId, week_start: weekStart, content: { metrics, note } }, { onConflict: "user_id,week_start" });
   await rememberSuggestions(a, userId, memory_suggestions);
+  return true;
 }

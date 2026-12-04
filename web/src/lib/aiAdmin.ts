@@ -47,6 +47,27 @@ export function useAiStats(days: number) {
   });
 }
 
+export interface StorageStats {
+  database_bytes: number;
+  tables: { table: string; bytes: number; rows: number }[];
+  buckets: { bucket: string; files: number; bytes: number }[];
+  by_user: { user_id: string | null; name: string; files: number; bytes: number; photo_bytes: number; document_bytes: number }[];
+}
+export function useStorageStats() {
+  return useQuery({
+    queryKey: ["admin_storage_stats"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("admin_storage_stats");
+      if (error) throw new Error(error.message);
+      return data as StorageStats;
+    },
+  });
+}
+export const bytes = (n: number | null | undefined) => {
+  const v = Number(n ?? 0);
+  return v >= 1e9 ? `${(v / 1e9).toFixed(2)} GB` : v >= 1e6 ? `${(v / 1e6).toFixed(1)} MB` : v >= 1e3 ? `${Math.round(v / 1e3)} kB` : `${v} B`;
+};
+
 export interface ProviderStatus extends ProviderConfig { label: string; defaults: { model: string; fast: string } }
 export interface TaskStatus { task: string; label: string; sensitive: boolean; critical: boolean; candidates: Candidate[]; blocked: Blocked[]; effort: Effort }
 export interface Status {

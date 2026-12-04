@@ -57,6 +57,16 @@ describe("AI usage dashboard", () => {
     await expect(asUser(db, USER, () => rows("select public.ai_check_spend_alerts()"))).rejects.toThrow(/permission denied/);
   });
 
+  it("reports storage by bucket and person to admins only", async () => {
+    await rows(`insert into storage.objects (bucket_id, name, metadata) values
+      ('food-photos', $1 || '/a.jpg', '{"size": 200000}'), ('medical-documents', $1 || '/r.pdf', '{"size": 50000}'), ('food-photos', 'stray.jpg', '{"size": 10}')`, [USER]);
+    const [{ s }] = await asUser(db, ADMIN, () => rows<{ s: { database_bytes: number; buckets: { bucket: string; bytes: number }[]; by_user: { user_id: string | null; name: string; photo_bytes: number; document_bytes: number }[] } }>("select public.admin_storage_stats() as s"));
+    expect(Number(s.database_bytes)).toBeGreaterThan(0);
+    expect(s.buckets.find((b) => b.bucket === "food-photos")?.bytes).toBe(200010);
+    expect(s.by_user[0]).toMatchObject({ user_id: USER, name: "Usha", photo_bytes: 200000, document_bytes: 50000 });
+    await expect(asUser(db, USER, () => rows("select public.admin_storage_stats()"))).rejects.toThrow(/admins only/);
+  });
+
   it("raises each spending alert once and tells admins", async () => {
     await rows("update public.ai_settings set monthly_budget_usd = 1");
     await rows("insert into public.ai_usage (user_id, task, model, provider, cost_usd) values ($1, 'daily_plan', 'gpt-6-luna', 'openai', 0.85)", [USER]);
