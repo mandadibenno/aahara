@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "../components/icons.tsx";
@@ -7,7 +7,9 @@ import { formatAmount } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { MealSlot, PlanDish, PlanMeal } from "@core/planner.ts";
 import { prepTasks } from "@core/briefing.ts";
-import { useAgentTask, useFoodLogs, useHousehold, usePlan, useUserId } from "../lib/hooks.ts";
+import { useFoodLogs, useHousehold, usePlan, useUserId } from "../lib/hooks.ts";
+import { retryRequest, statusForDate, usePlanJobs } from "../lib/planJobs.ts";
+import type { PlanJob } from "../lib/planJobs.ts";
 import { callFunction } from "../lib/api.ts";
 import { fmt, shortDate, SLOT_LABEL } from "../lib/format.ts";
 import { describeIngredients, foodsFor, logPlannedMeal, mealNutrients, portionFor } from "../lib/planLog.ts";
@@ -38,17 +40,15 @@ export function PlanPage() {
   const [view, setView] = useState<string>("me");
   const [foods, setFoods] = useState<Map<string, FoodLike> | null>(null);
   const [sheet, setSheet] = useState(false);
-  const [taskId, setTaskId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [pantry, setPantry] = useState("");
   const [scope, setScope] = useState<"household" | "me">("household");
   const [span, setSpan] = useState<"day" | "week">("day");
   const [changeSlot, setChangeSlot] = useState<MealSlot | null>(null);
-  const [running, setRunning] = useState<{ kind: "day" | "week" | "meal"; slot?: MealSlot } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState<string | null>(null);
-  const task = useAgentTask(taskId);
+  const jobs = usePlanJobs();
 
   const content = plan.data?.content;
   useEffect(() => {
@@ -56,17 +56,21 @@ export function PlanPage() {
     void foodsFor(content.meals.flatMap((m) => m.dishes.flatMap((d) => d.portions.flatMap((p) => p.ingredients.map((i) => i.food_key))))).then(setFoods);
   }, [content]);
 
-  // Generation status is derived from the task row; only side effects live in the effect.
-  const taskStatus = task.data?.status;
-  const generating = !!taskId && taskStatus !== "succeeded" && taskStatus !== "dead" && taskStatus !== "cancelled";
-  const taskError = taskId && (taskStatus === "dead" || taskStatus === "cancelled")
-    ? task.data?.last_error ?? "The plan couldn't be generated. Please try again."
-    : null;
+  // Generation status comes from the server's job queue, per date, so it survives navigation,
+  // reloads and the phone locking; the plan itself loads as soon as its job finishes.
+  const status = statusForDate(jobs.data ?? [], date, plan.data?.created_at ?? null);
+  const generating = !!status.active;
+  const blocked = generating || busy || jobs.isLoading;
+  const taskError = status.failed ? status.failed.last_error ?? "The plan couldn't be generated. Please try again." : null;
+  const doneToast = useRef<string | null>(null);
   useEffect(() => {
-    if (taskStatus !== "succeeded") return;
-    void qc.invalidateQueries({ queryKey: ["plan"] });
-    toast(running?.kind === "meal" ? "Your new meal is ready." : running?.kind === "week" ? "The first day is ready. The rest of the week follows one day at a time." : "Your plan is ready.");
-  }, [taskStatus, qc, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Announce a job that finished while this screen was watching, once its plan is on screen.
+    if (status.active) doneToast.current = status.active.id;
+    else if (doneToast.current && plan.data) {
+      doneToast.current = null;
+      toast(status.kind === "meal" ? "Your new meal is ready." : "Your plan is ready.");
+    }
+  }, [status.active, status.kind, plan.data, toast]);
 
   const days = useMemo(() => Array.from({ length: 9 }, (_, i) => addDays(today, i - 1)), [today]);
   // A week plan runs from this date up to a week from today (the furthest a plan can be made).
@@ -77,16 +81,32 @@ export function PlanPage() {
   const loggedSlots = new Set((logs.data ?? []).map((l) => l.meal_slot));
   const inHousehold = (household.data?.length ?? 0) > 1 && household.data?.[0]?.shared_planning;
 
+  async function retry(job: PlanJob) {
+    if (blocked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await callFunction<{ task_id: string; existing?: boolean }>("generate-plan", retryRequest(job));
+      if (r.existing) toast("This plan is already being prepared.");
+      await qc.invalidateQueries({ queryKey: ["plan_jobs"] });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function generate() {
+    if (blocked) return;
     setBusy(true);
     setError(null);
     try {
       const week = !changeSlot && span === "week" && weekDays > 1;
-      const r = await callFunction<{ task_id: string }>("generate-plan", changeSlot
+      const r = await callFunction<{ task_id: string; existing?: boolean }>("generate-plan", changeSlot
         ? { date, slot: changeSlot, notes: notes || undefined }
         : { date, scope, notes: notes || undefined, available_ingredients: pantry || undefined, days: week ? weekDays : 1 });
-      setRunning(changeSlot ? { kind: "meal", slot: changeSlot } : { kind: week ? "week" : "day" });
-      setTaskId(r.task_id);
+      if (r.existing) toast("This plan is already being prepared.");
+      await qc.invalidateQueries({ queryKey: ["plan_jobs"] });
       setSheet(false);
       setNotes("");
     } catch (e) {
@@ -128,20 +148,30 @@ export function PlanPage() {
       </div>
 
       {generating && (
-        <Alert tone="info" title={running?.kind === "meal" ? `Changing ${SLOT_LABEL[running.slot!].toLowerCase()}…` : running?.kind === "week" ? "Planning your week…" : "Preparing your plan…"}>
-          {running?.kind === "meal"
+        <Alert tone="info" title={status.kind === "meal" && status.slot ? `Changing ${SLOT_LABEL[status.slot].toLowerCase()}…` : status.waiting ? "Waiting for the days before…" : status.kind === "week" ? "Planning your week…" : "Preparing your plan…"}>
+          {status.kind === "meal"
             ? "Choosing a different meal that fits the rest of the day and your targets. This usually takes under a minute."
-            : running?.kind === "week"
-              ? "Days are planned one after another so meals vary through the week. The first day takes one to two minutes; you'll get a notification when the whole week is ready."
-              : "Reading your targets, yesterday's intake, activity and preferences. This usually takes one to two minutes; you can leave this screen."}
+            : status.waiting
+              ? "Days are planned one after another so meals vary through the week. This day starts when the day before it is ready."
+              : status.kind === "week"
+                ? "Days are planned one after another so meals vary through the week. Each day takes one to two minutes; you'll get a notification when the whole week is ready."
+                : "Reading your targets, yesterday's intake, activity and preferences. This usually takes one to two minutes; you can leave this screen."}
         </Alert>
       )}
-      {(error || taskError) && <Alert tone="bad">{error ?? taskError}</Alert>}
+      {error && <Alert tone="bad">{error}</Alert>}
+      {!error && status.failed && (
+        <Alert tone="bad" title={status.kind === "meal" ? "Couldn't change the meal" : "Couldn't prepare the plan"}>
+          <div className="stack" style={{ ["--gap" as string]: "var(--s-2)" }}>
+            <span>{taskError}</span>
+            <div><Button size="sm" variant="secondary" onClick={() => retry(status.failed!)} loading={busy}><RefreshCw size={15} aria-hidden /> Try again</Button></div>
+          </div>
+        </Alert>
+      )}
 
-      {plan.isLoading ? <Loading /> : !plan.data ? (
+      {plan.isLoading || (jobs.isLoading && !plan.data) ? <Loading /> : !plan.data ? (generating ? null : 
         <Card>
           <Empty illo="calendar" title={`No plan for ${date === today ? "today" : shortDate(date)}`}
-            action={!generating && <Button onClick={() => { setChangeSlot(null); setSheet(true); }}><Sparkles size={18} aria-hidden /> Make a plan</Button>}>
+            action={!blocked && !status.failed && <Button onClick={() => { setChangeSlot(null); setSheet(true); }}><Sparkles size={18} aria-hidden /> Make a plan</Button>}>
             Plans are prepared automatically every evening for the next day. You can also make one now.
           </Empty>
         </Card>
@@ -155,7 +185,7 @@ export function PlanPage() {
           <Card className="brief stack">
             <div className="row between">
               <div className="row"><Sparkles size={16} aria-hidden /><ProvenanceChip value="ai_generated" /></div>
-              {!generating && <Button size="sm" variant="ghost" onClick={() => { setChangeSlot(null); setSheet(true); }}><RefreshCw size={15} aria-hidden /> Remake</Button>}
+              {!blocked && <Button size="sm" variant="ghost" onClick={() => { setChangeSlot(null); setSheet(true); }}><RefreshCw size={15} aria-hidden /> Remake</Button>}
             </div>
             {plan.data.rationale && <p>{plan.data.rationale}</p>}
             {totals && (
@@ -220,7 +250,7 @@ export function PlanPage() {
                     ))}
                   </div>
                   {meal.swap && <p className="xs muted" style={{ marginTop: 8 }}><span className="bold">Swap:</span> {meal.swap}</p>}
-                  {!generating && date >= today && !done && (
+                  {!blocked && date >= today && !done && (
                     <button type="button" className="btn ghost sm" style={{ marginTop: 6, paddingLeft: 0 }} onClick={() => { setChangeSlot(meal.slot); setSheet(true); }}>
                       <RefreshCw size={14} aria-hidden /> Change this meal
                     </button>
@@ -264,7 +294,7 @@ export function PlanPage() {
               <input id={id} className="input" placeholder="spinach, paneer, 2 tomatoes" value={pantry} onChange={(e) => setPantry(e.target.value)} maxLength={600} />
             )}</Field>
           )}
-          <Button block onClick={generate} loading={busy}><Sparkles size={18} aria-hidden /> {changeSlot ? "Change meal" : span === "week" && weekDays > 1 ? `Plan ${weekDays} days` : plan.data ? "Remake plan" : "Make plan"}</Button>
+          <Button block onClick={generate} loading={busy} disabled={generating}><Sparkles size={18} aria-hidden /> {changeSlot ? "Change meal" : span === "week" && weekDays > 1 ? `Plan ${weekDays} days` : plan.data ? "Remake plan" : "Make plan"}</Button>
           <p className="xs muted">Uses AI (counts toward your monthly AI budget){!changeSlot && span === "week" && weekDays > 1 ? `: one plan per day, ${weekDays} in all` : ""}.</p>
         </div>
       </Sheet>

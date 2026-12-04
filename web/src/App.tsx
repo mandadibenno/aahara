@@ -85,6 +85,11 @@ function useRealtime(userId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ["analysis"] });
         void qc.invalidateQueries({ queryKey: ["labs"] });
       })
+      // Background jobs (meal plans): row-level security limits this to my own and my household's.
+      .on("postgres_changes", { event: "*", schema: "public", table: "agent_tasks" }, () => {
+        void qc.invalidateQueries({ queryKey: ["plan_jobs"] });
+        void qc.invalidateQueries({ queryKey: ["agent_task"] });
+      })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => {
         void qc.invalidateQueries({ queryKey: ["notifications"] });
       })
