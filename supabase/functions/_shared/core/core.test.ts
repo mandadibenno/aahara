@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays, ageOn, daysBetween, inTimeRange, localDate, localTime, wakingFraction, weekStart, zonedToUtc } from "./time.ts";
 import { formatAmount, kcalOf, nutrientsFor, sumIngredients } from "./nutrition.ts";
 import { adaptiveTdee, blendWearableTdee, calorieTarget, estimateBmr, formulaTdee, macroTargets, mifflinStJeor } from "./energy.ts";
-import { bmi, bmiCategoryAsian, checkTargetWeight, detectPlateau, roadmap, trendSeries, weeklyRate } from "./weight.ts";
+import { bmi, bmiCategoryAsian, checkTargetWeight, detectPlateau, firstReached, journeyProgress, roadmap, trendSeries, weeklyRate } from "./weight.ts";
 import { allergyTags, evaluateLab, foodConflicts, labTrend } from "./safety.ts";
 import { evaluateReminder, nextFireAt } from "./reminders.ts";
 import type { ReminderContext, ReminderRow } from "./reminders.ts";
@@ -147,6 +147,15 @@ describe("weight", () => {
     expect(checkTargetWeight(163, 45).ok).toBe(false);
     expect(checkTargetWeight(163, 58).ok).toBe(true);
   });
+  it("measures journey progress and when milestones were reached", () => {
+    expect(journeyProgress(86, 82, 72)).toEqual({ pct: 29, doneKg: 4, leftKg: 10 });
+    expect(journeyProgress(86, 87, 72)).toEqual({ pct: 0, doneKg: 0, leftKg: 14 });
+    expect(journeyProgress(50, 53, 55).pct).toBe(60);
+    const series = [{ date: "2026-11-01", kg: 86, trend: 86 }, { date: "2026-11-10", kg: 81, trend: 81.6 }, { date: "2026-11-20", kg: 81, trend: 81.4 }];
+    expect(firstReached(series, 81.7, true)).toBe("2026-11-10");
+    expect(firstReached(series, 77.4, true)).toBeNull();
+  });
+
   it("builds a roadmap with milestones", () => {
     const r = roadmap({ startKg: 78, currentKg: 78, targetKg: 58, plannedRateKgPerWeek: 0.5, today: "2026-11-30" });
     expect(r.map((m) => m.label)).toEqual(["−5%", "−10%", "Target"]);

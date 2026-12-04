@@ -5,7 +5,7 @@ import { Check, ChefHat, RefreshCw, ShoppingBasket, Sparkles } from "../componen
 import { addDays } from "@core/time.ts";
 import { formatAmount } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";
-import type { PlanDish, PlanMeal } from "@core/planner.ts";
+import type { MealSlot, PlanDish, PlanMeal } from "@core/planner.ts";
 import { prepTasks } from "@core/briefing.ts";
 import { useAgentTask, useFoodLogs, useHousehold, usePlan, useUserId } from "../lib/hooks.ts";
 import { callFunction } from "../lib/api.ts";
@@ -42,6 +42,9 @@ export function PlanPage() {
   const [notes, setNotes] = useState("");
   const [pantry, setPantry] = useState("");
   const [scope, setScope] = useState<"household" | "me">("household");
+  const [span, setSpan] = useState<"day" | "week">("day");
+  const [changeSlot, setChangeSlot] = useState<MealSlot | null>(null);
+  const [running, setRunning] = useState<{ kind: "day" | "week" | "meal"; slot?: MealSlot } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState<string | null>(null);
@@ -62,10 +65,12 @@ export function PlanPage() {
   useEffect(() => {
     if (taskStatus !== "succeeded") return;
     void qc.invalidateQueries({ queryKey: ["plan"] });
-    toast("Your plan is ready.");
-  }, [taskStatus, qc, toast]);
+    toast(running?.kind === "meal" ? "Your new meal is ready." : running?.kind === "week" ? "The first day is ready. The rest of the week follows one day at a time." : "Your plan is ready.");
+  }, [taskStatus, qc, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const days = useMemo(() => Array.from({ length: 8 }, (_, i) => addDays(today, i - 1)), [today]);
+  const days = useMemo(() => Array.from({ length: 9 }, (_, i) => addDays(today, i - 1)), [today]);
+  // A week plan runs from this date up to a week from today (the furthest a plan can be made).
+  const weekDays = date < today ? 0 : Math.min(7, Math.round((Date.parse(addDays(today, 7)) - Date.parse(date)) / 86_400_000) + 1);
   const members = plan.data ? plan.data.member_ids : [uid];
   const nameOf = (id: string) => (id === uid ? "Me" : plan.data?.member_totals[id]?.name?.split(" ")[0] ?? "Partner");
   const shown = view === "cook" ? null : view === "me" ? uid : view;
@@ -76,9 +81,14 @@ export function PlanPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await callFunction<{ task_id: string }>("generate-plan", { date, scope, notes: notes || undefined, available_ingredients: pantry || undefined });
+      const week = !changeSlot && span === "week" && weekDays > 1;
+      const r = await callFunction<{ task_id: string }>("generate-plan", changeSlot
+        ? { date, slot: changeSlot, notes: notes || undefined }
+        : { date, scope, notes: notes || undefined, available_ingredients: pantry || undefined, days: week ? weekDays : 1 });
+      setRunning(changeSlot ? { kind: "meal", slot: changeSlot } : { kind: week ? "week" : "day" });
       setTaskId(r.task_id);
       setSheet(false);
+      setNotes("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -118,8 +128,12 @@ export function PlanPage() {
       </div>
 
       {generating && (
-        <Alert tone="info" title="Preparing your plan…">
-          Reading your targets, yesterday's intake, activity and preferences. This usually takes one to two minutes; you can leave this screen.
+        <Alert tone="info" title={running?.kind === "meal" ? `Changing ${SLOT_LABEL[running.slot!].toLowerCase()}…` : running?.kind === "week" ? "Planning your week…" : "Preparing your plan…"}>
+          {running?.kind === "meal"
+            ? "Choosing a different meal that fits the rest of the day and your targets. This usually takes under a minute."
+            : running?.kind === "week"
+              ? "Days are planned one after another so meals vary through the week. The first day takes one to two minutes; you'll get a notification when the whole week is ready."
+              : "Reading your targets, yesterday's intake, activity and preferences. This usually takes one to two minutes; you can leave this screen."}
         </Alert>
       )}
       {(error || taskError) && <Alert tone="bad">{error ?? taskError}</Alert>}
@@ -127,7 +141,7 @@ export function PlanPage() {
       {plan.isLoading ? <Loading /> : !plan.data ? (
         <Card>
           <Empty illo="calendar" title={`No plan for ${date === today ? "today" : shortDate(date)}`}
-            action={!generating && <Button onClick={() => setSheet(true)}><Sparkles size={18} aria-hidden /> Make a plan</Button>}>
+            action={!generating && <Button onClick={() => { setChangeSlot(null); setSheet(true); }}><Sparkles size={18} aria-hidden /> Make a plan</Button>}>
             Plans are prepared automatically every evening for the next day. You can also make one now.
           </Empty>
         </Card>
@@ -141,7 +155,7 @@ export function PlanPage() {
           <Card className="brief stack">
             <div className="row between">
               <div className="row"><Sparkles size={16} aria-hidden /><ProvenanceChip value="ai_generated" /></div>
-              {!generating && <Button size="sm" variant="ghost" onClick={() => setSheet(true)}><RefreshCw size={15} aria-hidden /> Remake</Button>}
+              {!generating && <Button size="sm" variant="ghost" onClick={() => { setChangeSlot(null); setSheet(true); }}><RefreshCw size={15} aria-hidden /> Remake</Button>}
             </div>
             {plan.data.rationale && <p>{plan.data.rationale}</p>}
             {totals && (
@@ -206,6 +220,11 @@ export function PlanPage() {
                     ))}
                   </div>
                   {meal.swap && <p className="xs muted" style={{ marginTop: 8 }}><span className="bold">Swap:</span> {meal.swap}</p>}
+                  {!generating && date >= today && !done && (
+                    <button type="button" className="btn ghost sm" style={{ marginTop: 6, paddingLeft: 0 }} onClick={() => { setChangeSlot(meal.slot); setSheet(true); }}>
+                      <RefreshCw size={14} aria-hidden /> Change this meal
+                    </button>
+                  )}
                   {shown === uid && date <= today && date >= addDays(today, -1) && (
                     <div className="row" style={{ marginTop: 10 }}>
                       {done ? <span className="chip good"><Check size={14} aria-hidden /> Logged</span> : (
@@ -224,21 +243,29 @@ export function PlanPage() {
         </>
       )}
 
-      <Sheet open={sheet} onClose={() => setSheet(false)} title={plan.data ? "Remake this plan" : "Make a plan"}>
+      <Sheet open={sheet} onClose={() => setSheet(false)} title={changeSlot ? `Change ${SLOT_LABEL[changeSlot].toLowerCase()}` : plan.data ? "Remake this plan" : "Make a plan"}>
         <div className="stack">
-          {inHousehold && (
+          {changeSlot && <p className="small muted">The rest of the day stays as it is. Portions across the day are rebalanced to your targets.</p>}
+          {!changeSlot && weekDays > 1 && (
+            <Field label="How long">{() => (
+              <Segmented label="How long" value={span} onChange={setSpan} options={[{ value: "day", label: "This day" }, { value: "week", label: `${weekDays} days` }]} />
+            )}</Field>
+          )}
+          {!changeSlot && inHousehold && (
             <Field label="Plan for">{() => (
               <Segmented label="Plan for" value={scope} onChange={setScope} options={[{ value: "household", label: "Both of us" }, { value: "me", label: "Just me" }]} />
             )}</Field>
           )}
-          <Field label="Anything to change? (optional)" hint="e.g. 'lighter dinner', 'no fish today', 'guests for lunch'">{(id) => (
+          <Field label="Anything to change? (optional)" hint={changeSlot ? "e.g. 'something quicker', 'no rice', 'use the paneer'" : "e.g. 'lighter dinner', 'no fish today', 'guests for lunch'"}>{(id) => (
             <textarea id={id} className="input" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={600} />
           )}</Field>
-          <Field label="Ingredients to use up (optional)">{(id) => (
-            <input id={id} className="input" placeholder="spinach, paneer, 2 tomatoes" value={pantry} onChange={(e) => setPantry(e.target.value)} maxLength={600} />
-          )}</Field>
-          <Button block onClick={generate} loading={busy}><Sparkles size={18} aria-hidden /> {plan.data ? "Remake plan" : "Make plan"}</Button>
-          <p className="xs muted">Uses AI (counts toward your monthly AI budget).</p>
+          {!changeSlot && (
+            <Field label="Ingredients to use up (optional)">{(id) => (
+              <input id={id} className="input" placeholder="spinach, paneer, 2 tomatoes" value={pantry} onChange={(e) => setPantry(e.target.value)} maxLength={600} />
+            )}</Field>
+          )}
+          <Button block onClick={generate} loading={busy}><Sparkles size={18} aria-hidden /> {changeSlot ? "Change meal" : span === "week" && weekDays > 1 ? `Plan ${weekDays} days` : plan.data ? "Remake plan" : "Make plan"}</Button>
+          <p className="xs muted">Uses AI (counts toward your monthly AI budget){!changeSlot && span === "week" && weekDays > 1 ? `: one plan per day, ${weekDays} in all` : ""}.</p>
         </div>
       </Sheet>
     </div>

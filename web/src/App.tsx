@@ -56,6 +56,7 @@ const Alexa = lazy(() => import("./pages/Alexa.tsx").then((m) => ({ default: m.A
 const Wellness = lazy(() => loadWellness().then((m) => ({ default: m.Wellness })));
 const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
+const Recipes = lazy(() => import("./pages/Recipes.tsx").then((m) => ({ default: m.Recipes })));
 
 /** Old addresses (bookmarks, notifications already sent) keep working. */
 function Moved({ to }: { to: string }) {
@@ -115,6 +116,7 @@ function SignedIn() {
           <Route path="food/log" element={<LogPage />} />
           <Route path="food/grocery" element={<Grocery />} />
           <Route path="food/kitchen" element={<Kitchen />} />
+          <Route path="food/recipes" element={<Recipes />} />
           {/* Ask Ojas */}
           <Route path="ask" element={<Assistant />} />
           {/* Move & recover */}

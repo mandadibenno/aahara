@@ -13,6 +13,7 @@ import type { FoodLike } from "@core/nutrition.ts";
 import { Check, ChevronRight, Mic, MicOff, Plus, Share2, ShoppingBasket, Sparkles, Trash2 } from "../components/icons.tsx";
 import { Alert, Button, Card, Empty, Loading, Ring, Sheet, Switch, useToast } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
+import { KitchenBudget } from "../components/KitchenBudget.tsx";
 import { useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";
@@ -120,12 +121,7 @@ export function Grocery() {
                 <div className="small muted">
                   {list.days_planned.length ? `From ${list.days_planned.length} planned day${list.days_planned.length === 1 ? "" : "s"}, minus what's at home.` : "No meal plan in these dates yet."}
                 </div>
-                {list.budget && (
-                  <div className="small">
-                    About <span className="bold tnum">₹{list.budget.amount.toLocaleString("en-IN")}</span>
-                    <span className="muted"> · prices known for {list.budget.priced} of {list.budget.of}</span>
-                  </div>
-                )}
+                <KitchenBudget estimate={list.budget} days={Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1} />
               </div>
             </div>
           </Card>

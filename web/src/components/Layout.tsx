@@ -29,7 +29,7 @@ const ME_ITEMS: Item[] = [
 
 /** Tabs inside a section, shown at the top of each of its screens. */
 const SECTIONS: { prefix: string; label: string; tabs: { to: string; label: string; end?: boolean }[] }[] = [
-  { prefix: "/food", label: "Food", tabs: [{ to: "/food", label: "Plan", end: true }, { to: "/food/log", label: "Log" }, { to: "/food/grocery", label: "Grocery" }, { to: "/food/kitchen", label: "Kitchen" }] },
+  { prefix: "/food", label: "Food", tabs: [{ to: "/food", label: "Plan", end: true }, { to: "/food/log", label: "Log" }, { to: "/food/recipes", label: "Recipes" }, { to: "/food/grocery", label: "Grocery" }, { to: "/food/kitchen", label: "Kitchen" }] },
   { prefix: "/move", label: "Move", tabs: [{ to: "/move", label: "Activity & sleep", end: true }, { to: "/move/coach", label: "Coach" }, { to: "/move/mind", label: "Mind & habits" }] },
   { prefix: "/health", label: "Health", tabs: [{ to: "/health", label: "Overview", end: true }, { to: "/health/logs", label: "Logs" }, { to: "/health/records", label: "Records" }, { to: "/health/weight", label: "Weight" }] },
 ];

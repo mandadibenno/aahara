@@ -3,7 +3,8 @@ import { generateDayPlan } from "./plan.ts";
 import { analyzeDocument } from "./report.ts";
 import { dailySummary, weeklyReport } from "./summary.ts";
 import { notify } from "./push.ts";
-import { HttpError } from "./http.ts";
+import { background, env, HttpError } from "./http.ts";
+import type { MealSlot } from "./core/planner.ts";
 import { agentLog } from "./supabase.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -41,14 +42,34 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
         origin: (t.payload.origin as "agent" | "user") ?? "agent",
         notes: (t.payload.notes as string) ?? null,
         availableIngredients: (t.payload.available_ingredients as string) ?? null,
+        onlySlot: (t.payload.only_slot as MealSlot) ?? null,
       });
-      for (const m of res.members) {
-        await notify(a, m, "plan", {
-          title: t.payload.origin === "user" ? "Your meal plan is ready" : "Tomorrow's meal plan is ready",
-          body: "Open Ojas to see your meals and portions.",
-          url: `/food/plan/${t.target_date}`,
-          tag: `plan-${t.target_date}`,
-        });
+      // A week is planned one day at a time, in order, so each day can vary from the days before it.
+      const next = ((t.payload.then_dates as string[] | undefined) ?? []).filter((d) => /^d{4}-d{2}-d{2}$/.test(d));
+      if (next.length) {
+        const { data: queued, error } = await a.from("agent_tasks").insert({
+          kind: "daily_plan", user_id: t.user_id, household_id: t.household_id, target_date: next[0],
+          idempotency_key: `week:${t.id}:${next[0]}`,
+          payload: { ...t.payload, then_dates: next.slice(1), week_start: t.payload.week_start ?? t.target_date },
+        }).select("id").single();
+        // Already queued by an earlier attempt of this task: nothing more to do.
+        if (error && error.code !== "23505") throw error;
+        if (queued) background(fetch(`${env("SUPABASE_URL")}/functions/v1/agent-worker`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-cron-secret": env("CRON_SECRET") },
+          body: JSON.stringify({ task_id: queued.id }),
+        }));
+      } else {
+        const week = t.payload.week_start as string | undefined;
+        const changed = t.payload.only_slot as string | undefined;
+        for (const m of res.members) {
+          await notify(a, m, "plan", {
+            title: week ? "Your week's meal plans are ready" : changed ? "Your new meal is ready" : t.payload.origin === "user" ? "Your meal plan is ready" : "Tomorrow's meal plan is ready",
+            body: week ? "Open Ojas to see each day's meals and the grocery list for the week." : "Open Ojas to see your meals and portions.",
+            url: `/food/plan/${week ?? t.target_date}`,
+            tag: `plan-${week ?? t.target_date}`,
+          });
+        }
       }
       if (res.warnings.length) await agentLog(a, t.id, ownerId, "warn", "plan adjusted", res.warnings);
       return { plan_id: res.planId, members: res.members, warnings: res.warnings };

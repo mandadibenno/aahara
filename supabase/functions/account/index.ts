@@ -8,7 +8,7 @@ const OWNED: [table: string, column: string][] = [
   ["nutrition_targets", "user_id"], ["medical_documents", "user_id"], ["document_analyses", "user_id"],
   ["lab_results", "user_id"], ["health_conditions", "user_id"], ["medications", "user_id"],
   ["weight_logs", "user_id"], ["water_logs", "user_id"], ["saved_meals", "user_id"], ["food_logs", "user_id"],
-  ["foods", "owner_id"], ["wearable_daily", "user_id"], ["sleep_sessions", "user_id"], ["exercise_sessions", "user_id"],
+  ["foods", "owner_id"], ["kitchen_settings", "updated_by"], ["wearable_daily", "user_id"], ["sleep_sessions", "user_id"], ["exercise_sessions", "user_id"],
   ["wearable_sync_status", "user_id"], ["device_links", "user_id"], ["reminders", "user_id"], ["notifications", "user_id"],
   ["ai_conversations", "user_id"], ["ai_messages", "user_id"], ["ai_memories", "user_id"], ["ai_usage", "user_id"],
   ["daily_summaries", "user_id"], ["weekly_reports", "user_id"], ["share_grants", "owner_id"], ["audit_log", "user_id"],
@@ -68,12 +68,18 @@ serve(async (req) => {
     await removeFolder(a, "food-photos", user.id);
     // Leaving the household first keeps a partner's shared household intact.
     const { data: m } = await a.from("household_members").select("household_id").eq("user_id", user.id).maybeSingle();
+    // Kitchen data belongs to a kitchen (the household, or you alone), not a user, so it doesn't cascade.
+    const kitchens = [user.id];
     if (m) {
       await a.from("share_grants").delete().or(`owner_id.eq.${user.id},grantee_id.eq.${user.id}`);
       await a.from("household_members").delete().eq("user_id", user.id);
       const { count } = await a.from("household_members").select("user_id", { count: "exact", head: true }).eq("household_id", m.household_id);
-      if (!count) await a.from("households").delete().eq("id", m.household_id);
+      if (!count) {
+        await a.from("households").delete().eq("id", m.household_id);
+        kitchens.push(m.household_id);
+      }
     }
+    for (const t of ["pantry_items", "grocery_items", "kitchen_events", "kitchen_settings"]) await a.from(t).delete().in("scope_id", kitchens);
     // Deleting the auth user cascades to every table above.
     const { error } = await a.auth.admin.deleteUser(user.id);
     if (error) throw new HttpError(500, "Could not delete the account. Please try again.");

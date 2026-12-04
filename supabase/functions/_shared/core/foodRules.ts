@@ -48,14 +48,14 @@ export interface HealthFacts {
 
 export const LAB_MAX_AGE_DAYS = 548; // about 18 months
 
-const SWEETS = ["gulab_jamun", "besan_laddu"];
+export const SWEETS = ["gulab_jamun", "besan_laddu"];
 const SWEET_DRINKS = ["tea_milk_sugar", "coffee_milk_sugar", "irani_chai"];
 const ADDED_SUGAR = ["sugar", "jaggery", "honey"];
 const FRIED = ["samosa", "mirchi_bajji", "medu_vada", "puri", "parotta", "namkeen"];
 const REFINED = ["maida", "bread_white"];
 const PURINE = ["mutton", "sardine", "mackerel", "prawns"];
 const HIGH_POTASSIUM = ["coconut_water", "banana", "raw_banana", "dates", "potato", "sweet_potato", "spinach", "amaranth"];
-const SALTY = ["pickle", "namkeen"];
+export const SALTY = ["pickle", "namkeen"];
 const WHITE_RICE = ["rice_raw", "idli_rice", "poha"];
 const SWEET_FRUIT = ["mango", "grapes", "sapota", "custard_apple", "banana"];
 

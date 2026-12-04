@@ -6,6 +6,8 @@ import { checkBudget, structured } from "./ai.ts";
 import { FOOD_CATALOG, loadFoods, loadProfile } from "./health.ts";
 import { addNutrients, nutrientsFor, roundNutrients, zeroNutrients } from "./core/nutrition.ts";
 import type { Nutrients } from "./core/nutrition.ts";
+import { checkPer100 } from "./core/ownFoods.ts";
+import type { PackagedDraft } from "./core/ownFoods.ts";
 import { HttpError } from "./http.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -50,23 +52,90 @@ export interface EstimatedItem {
 
 const MIME: Record<string, "image/jpeg" | "image/png" | "image/webp"> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
+async function photoBlock(a: Admin, userId: string, path: string): Promise<Anthropic.Beta.BetaContentBlockParam> {
+  if (!path.startsWith(`${userId}/`)) throw new HttpError(403, "That photo does not belong to you.");
+  const media = MIME[path.split(".").pop()?.toLowerCase() ?? ""];
+  if (!media) throw new HttpError(400, "Photos must be JPEG, PNG or WebP.");
+  const { data: file, error } = await a.storage.from("food-photos").download(path);
+  if (error || !file) throw new HttpError(404, "Photo not found.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { type: "image", source: { type: "base64", media_type: media, data: btoa(s) } };
+}
+
+const LabelSchema = z.object({
+  readable: z.boolean().describe("false if there is no nutrition table or it can't be read"),
+  name: z.string().nullable().describe("Product name if visible"),
+  brand: z.string().nullable(),
+  basis: z.enum(["per_100g", "per_100ml", "per_serving"]).describe("Which column you read. Prefer the per 100 g / 100 ml column when there is one."),
+  serving_size: z.number().nullable().describe("Grams or ml in one serving, if printed"),
+  energy_kcal: z.number().nullable().describe("Energy in kcal (convert kJ by dividing by 4.184)"),
+  protein_g: z.number().nullable(),
+  carbohydrate_g: z.number().nullable().describe("Carbohydrate exactly as printed"),
+  carbs_include_fibre: z.boolean().nullable().describe("true if fibre is listed as a sub-item of carbohydrate (US-style total carbohydrate)"),
+  fibre_g: z.number().nullable(),
+  sugars_g: z.number().nullable().describe("Total sugars (or added sugars if that is all that is printed)"),
+  fat_g: z.number().nullable(),
+  sodium_mg: z.number().nullable(),
+  salt_g: z.number().nullable(),
+  veg_mark: z.enum(["green", "brown", "none"]).describe("Indian veg (green dot) / non-veg (brown dot) symbol"),
+  allergens: z.array(z.enum(["milk", "egg", "fish", "shellfish", "peanut", "tree_nut", "wheat", "gluten", "soy", "sesame", "mustard"])).describe("Allergens declared on the pack"),
+  unclear: z.array(z.string()).describe("Values you could not read with confidence"),
+});
+
+const LABEL_SYSTEM = `You read nutrition information tables on food packs for Ojas, a nutrition app in India. Report only what is printed; never guess a missing number (use null). Read the per 100 g or per 100 ml column when present, otherwise the per-serving column and its serving size. Convert kJ to kcal. List anything blurred, cut off or ambiguous in "unclear".`;
+
+/** Reads a nutrition label photo into per-100 g (or ml) values for the person to check. */
+export async function readLabel(a: Admin, userId: string, photoPath: string): Promise<{ draft: PackagedDraft; warnings: string[]; unclear: string[] }> {
+  await checkBudget(a, userId);
+  const { data } = await structured({
+    admin: a,
+    task: "food_label",
+    timeoutMs: 20_000,
+    billTo: [userId],
+    system: LABEL_SYSTEM,
+    content: [await photoBlock(a, userId, photoPath), { type: "text", text: "Read this nutrition label." }],
+    schema: LabelSchema,
+    effort: "low",
+    maxTokens: 3000,
+  });
+  if (!data.readable || data.protein_g == null || data.carbohydrate_g == null || data.fat_g == null) {
+    throw new HttpError(422, "Couldn't read the nutrition table. Take a straight, sharp photo of the table in good light.", "label_unreadable");
+  }
+  let k = 1;
+  if (data.basis === "per_serving") {
+    if (!data.serving_size || data.serving_size <= 0) throw new HttpError(422, "The label shows values per serving but no serving size. Enter the values yourself.", "label_unreadable");
+    k = 100 / data.serving_size;
+  }
+  const r = (v: number | null) => (v == null ? null : Math.round(v * k * 10) / 10);
+  const fibre = r(data.fibre_g);
+  const carbs = Math.max(0, r(data.carbohydrate_g)! - (data.carbs_include_fibre && fibre ? fibre : 0));
+  const salt = data.salt_g != null ? r(data.salt_g) : data.sodium_mg != null ? Math.round((data.sodium_mg / 1000) * 2.5 * k * 100) / 100 : null;
+  const allergens = [...new Set(data.allergens)];
+  const draft: PackagedDraft = {
+    barcode: null,
+    name: (data.name ?? "").trim().slice(0, 100) || "Packaged food",
+    brand: data.brand?.trim().slice(0, 80) || null,
+    unit: data.basis === "per_100ml" ? "ml" : "g",
+    protein_g: r(data.protein_g)!, carbs_g: Math.round(carbs * 10) / 10, fat_g: r(data.fat_g)!, fibre_g: fibre ?? 0,
+    kcal_label: r(data.energy_kcal),
+    sugar_g: r(data.sugars_g),
+    salt_g: salt,
+    serving_size: data.serving_size,
+    diet: data.veg_mark === "green" ? (allergens.includes("egg") ? "egg" : "veg") : data.veg_mark === "brown" ? "nonveg" : null,
+    allergens: allergens.sort(),
+    missing: [fibre == null && "fibre", data.sugars_g == null && "sugar", salt == null && "salt"].filter(Boolean) as string[],
+  };
+  return { draft, warnings: checkPer100(draft), unclear: data.unclear.slice(0, 6) };
+}
+
 export async function estimateFood(a: Admin, userId: string, input: { text?: string | null; photoPath?: string | null; mealSlot?: string | null }) {
   if (!input.text?.trim() && !input.photoPath) throw new HttpError(400, "Add a photo or describe what you ate.");
   await checkBudget(a, userId);
   const profile = await loadProfile(a, userId);
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
-  if (input.photoPath) {
-    if (!input.photoPath.startsWith(`${userId}/`)) throw new HttpError(403, "That photo does not belong to you.");
-    const ext = input.photoPath.split(".").pop()?.toLowerCase() ?? "";
-    const media = MIME[ext];
-    if (!media) throw new HttpError(400, "Photos must be JPEG, PNG or WebP.");
-    const { data: file, error } = await a.storage.from("food-photos").download(input.photoPath);
-    if (error || !file) throw new HttpError(404, "Photo not found.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let s = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    content.push({ type: "image", source: { type: "base64", media_type: media, data: btoa(s) } });
-  }
+  if (input.photoPath) content.push(await photoBlock(a, userId, input.photoPath));
   content.push({
     type: "text",
     text: [

@@ -166,3 +166,18 @@ export function roadmap(input: {
     };
   });
 }
+
+/** How far along the journey the trend weight is (0–100), and how much is done and left. */
+export function journeyProgress(startKg: number, trendKg: number, targetKg: number): { pct: number; doneKg: number; leftKg: number } {
+  const total = Math.abs(targetKg - startKg);
+  const dir = targetKg < startKg ? -1 : 1;
+  const done = (trendKg - startKg) * dir;
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  if (total === 0) return { pct: 100, doneKg: 0, leftKg: 0 };
+  return { pct: Math.max(0, Math.min(100, Math.round((done / total) * 100))), doneKg: r1(Math.max(0, done)), leftKg: r1(Math.max(0, total - Math.max(0, done))) };
+}
+
+/** The first date the trend weight reached `kg` (at or below when losing, at or above when gaining). */
+export function firstReached(series: TrendPoint[], kg: number, losing: boolean): string | null {
+  return series.find((p) => (losing ? p.trend <= kg : p.trend >= kg))?.date ?? null;
+}

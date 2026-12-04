@@ -67,6 +67,10 @@ import_map = "./functions/deno.json"
 verify_jwt = true
 import_map = "./functions/deno.json"
 
+[functions.food-lookup]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
 [functions.account]
 verify_jwt = true
 import_map = "./functions/deno.json"

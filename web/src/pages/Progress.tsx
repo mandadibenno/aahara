@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { Flag } from "../components/icons.tsx";
 import { addDays, localDate } from "@core/time.ts";
-import { bmi, bmiCategoryAsian, detectPlateau, roadmap, trendSeries, weeklyRate } from "@core/weight.ts";
+import { bmi, bmiCategoryAsian, detectPlateau, firstReached, journeyProgress, roadmap, trendSeries, weeklyRate } from "@core/weight.ts";
 import { useGoal, useIntakeRange, useProfile, useTargets, useUserId, useWeeklyReports, useWeights } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { fmt, shortDate } from "../lib/format.ts";
@@ -39,6 +39,8 @@ export function Progress() {
   const milestones = goal && latest && goal.start_weight_kg
     ? roadmap({ startKg: Number(goal.start_weight_kg), currentKg: latest.trend, targetKg: Number(goal.target_weight_kg), plannedRateKgPerWeek: targets.data?.calorie.ratePerWeekKg || 0.5, observedRateKgPerWeek: rate, today })
     : [];
+  const losing = goal ? Number(goal.target_weight_kg) < Number(goal.start_weight_kg) : true;
+  const journey = goal && latest && goal.start_weight_kg ? journeyProgress(Number(goal.start_weight_kg), latest.trend, Number(goal.target_weight_kg)) : null;
   const intakeByDay = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of intake.data ?? []) m.set(r.log_date, (m.get(r.log_date) ?? 0) + Number(r.kcal));
@@ -127,11 +129,24 @@ export function Progress() {
 
       {milestones.length > 0 && (
         <Card title={<div className="row"><Flag size={18} aria-hidden /><h2>Roadmap</h2></div>}>
+          {journey && (
+            <div className="stack" style={{ ["--gap" as string]: "6px", marginBottom: 12 }}>
+              <div className="row between small">
+                <span><span className="bold tnum">{fmt(journey.doneKg, 1)} kg</span> <span className="muted">{losing ? "lost" : "gained"} since {fmt(Number(goal!.start_weight_kg), 1)} kg</span></span>
+                <span className="muted tnum">{fmt(journey.leftKg, 1)} kg to go</span>
+              </div>
+              <div role="progressbar" aria-label="Progress to your target" aria-valuenow={journey.pct} aria-valuemin={0} aria-valuemax={100}
+                style={{ height: 8, borderRadius: 99, background: "var(--surface-2)", overflow: "hidden" }}>
+                <div style={{ width: `${journey.pct}%`, height: "100%", borderRadius: 99, background: "var(--primary)" }} />
+              </div>
+              <span className="xs muted">{journey.pct}% of the way, measured on your trend weight (it smooths out daily water swings).</span>
+            </div>
+          )}
           <div className="list">
             {milestones.map((m) => (
               <div key={m.label} className="list-item">
                 <span className="grow"><span className="title">{m.label} · {fmt(m.kg, 1)} kg</span><br />
-                  <span className="small muted">{m.reached ? "Reached" : m.earliest ? `Around ${shortDate(m.likely!)} (earliest ${shortDate(m.earliest)})` : "Needs a few weeks of data"}</span></span>
+                  <span className="small muted">{m.reached ? (() => { const on = firstReached(series, m.kg, losing); return on ? `Reached ${shortDate(on)}` : "Reached"; })() : m.earliest ? `Around ${shortDate(m.likely!)} (earliest ${shortDate(m.earliest)})` : "Needs a few weeks of data"}</span></span>
               </div>
             ))}
           </div>

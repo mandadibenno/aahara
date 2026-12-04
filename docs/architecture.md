@@ -100,6 +100,17 @@ sequenceDiagram
 - **Privacy.** Vitals are shared with a partner only under the existing heart sharing switch. The journal is never shared with anyone; the assistant sees the last week of it only in your own private chat.
 - **Where logs are used.** Home blood pressure and fasting sugar averages (never a single reading) add food rules; plans and the assistant see recent readings; the Logs screen filters by kind and 7/30/90 days, draws a trend for one vital, and exports the filtered entries as CSV (cells that a spreadsheet would run as a formula are neutralised). Account export includes both tables.
 
+## Your own foods, recipes and budget
+
+- **Packaged foods.** A barcode is looked up by `food-lookup`: first among your saved foods, then on Open Food Facts (open data; only the barcode is sent). If it isn't there, `estimate-food` reads a photo of the nutrition table with AI, or you type the values. Every result is shown for checking: energy is worked out from protein, carbs, fat and fibre and compared with the label, impossible values are flagged, and you choose the diet from the green or brown dot before it is saved.
+- **Recipes.** A home dish is entered once as raw ingredients for the whole pot and a number of servings. Nutrition per serving, the strictest diet and every allergen come from the ingredients (`core/ownFoods.ts`). Recipes can't contain other recipes.
+- **Stored as your foods.** Both are rows in `foods` with your `owner_id` and a `u_` key, so search, logging and meal plans use them like any other food. Household members can see and use each other's, but only the owner can change one.
+- **Health food rules apply to them too.** A recipe with an ingredient your rules avoid or limit is avoided as a whole. A packaged food high in sugar (over 22.5 g per 100 g, 11.25 g per 100 ml) is avoided under the blood sugar, triglyceride and liver rules; one high in salt (over 1.5 g per 100 g, 0.75 g per 100 ml) under the blood pressure and kidney rules. These are the UK FSA "high" bands.
+- **Change one meal.** `generate-plan` with a `slot` asks the AI for just that meal, keeps the rest of the day, then runs the same safety checks, food rules and portion balancing on the whole day.
+- **Plan a week.** `generate-plan` with `days` queues the first day; each finished day queues the next, so every day sees the ones before it and dishes vary. You get one notification when the week is done.
+- **Weekly food budget.** Kept per kitchen in `kitchen_settings` and shared by the household. Plans are asked to stay within it. The grocery list shows the budget for its dates next to the estimated cost, which counts only items with a price you've recorded and says how many those are.
+- **Weight journey.** The roadmap shows progress from the starting weight on the trend line, kg done and to go, and the date each milestone was first reached.
+
 ## Wearable data flow
 
 1. Samsung Health, the Fitbit app and the Pixel Watch app write to **Health Connect** on the phone.

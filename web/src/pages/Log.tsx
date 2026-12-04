@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Mic, MicOff, Search, Star, Trash2, Type } from "../components/icons.tsx";
+import { Camera, ChefHat, Mic, MicOff, Search, ShoppingBasket, Star, Trash2, Type } from "../components/icons.tsx";
+import { ScanPanel } from "../components/PackagedFood.tsx";
+import { useOwnFoods } from "../lib/ownFoods.ts";
+import type { OwnFoodRow } from "../lib/ownFoods.ts";
 import { FOODS } from "@core/foods-data.ts";
 import { addNutrients, nutrientsFor, roundNutrients, scaleNutrients, zeroNutrients } from "@core/nutrition.ts";
 import type { FoodLike } from "@core/nutrition.ts";
@@ -15,7 +18,7 @@ import { Alert, Button, Card, Chip, Empty, Field, ProvenanceChip, Sheet, useToas
 import { useToday } from "./Today.tsx";
 import { PageHeader } from "../components/brand.tsx";
 
-type Mode = "photo" | "voice" | "text" | "search" | "saved";
+type Mode = "photo" | "voice" | "text" | "search" | "scan" | "saved";
 
 interface Draft {
   items: (LoggedItem & { originalAmount: number })[];
@@ -70,11 +73,7 @@ export function LogPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const logs = useFoodLogs(today);
 
-  const custom = useQuery({
-    queryKey: ["custom_foods", uid],
-    enabled: !!uid,
-    queryFn: async () => ((await supabase.from("foods").select("*").not("owner_id", "is", null)).data ?? []) as (FoodLike & { aliases: string[] })[],
-  });
+  const custom = useOwnFoods();
   const saved = useQuery({
     queryKey: ["saved_meals", uid],
     enabled: !!uid,
@@ -82,7 +81,7 @@ export function LogPage() {
   });
   const allFoods = useMemo(() => {
     const m = new Map<string, FoodLike & { aliases?: string[] }>(FOODS.map((f) => [f.key, f]));
-    for (const f of custom.data ?? []) m.set(f.key, { ...f, protein_g: Number(f.protein_g), carbs_g: Number(f.carbs_g), fat_g: Number(f.fat_g), fibre_g: Number(f.fibre_g) });
+    for (const f of custom.data ?? []) m.set(f.key, f);
     return m;
   }, [custom.data]);
   const results = useMemo(() => {
@@ -92,6 +91,12 @@ export function LogPage() {
   }, [query, allFoods]);
 
   useEffect(() => () => recRef.current?.stop(), []);
+
+  function addFood(f: FoodLike, amount: number) {
+    const item = itemFromFood(f, amount);
+    if (draft) setDraft({ ...draft, items: [...draft.items, { ...item, originalAmount: amount }], edited: true });
+    else openDraft([item], "manual");
+  }
 
   function openDraft(items: LoggedItem[], method: Draft["method"], extra: Partial<Draft> = {}) {
     setDraft({ items: items.map((i) => ({ ...i, originalAmount: i.amount })), method, photoPath: null, confidence: null, question: null, description: "", edited: false, ...extra });
@@ -217,7 +222,7 @@ export function LogPage() {
       </div>
 
       <div className="grid-3">
-        {([["photo", Camera, "Photo"], ["voice", Mic, "Voice"], ["text", Type, "Type"], ["search", Search, "Search"], ["saved", Star, "Saved"]] as const).map(([m, Icon, label]) => (
+        {([["photo", Camera, "Photo"], ["voice", Mic, "Voice"], ["text", Type, "Type"], ["search", Search, "Search"], ["scan", ShoppingBasket, "Packaged"], ["saved", Star, "Saved"]] as const).map(([m, Icon, label]) => (
           <button key={m} className="stat" style={{ alignItems: "center", cursor: "pointer", borderColor: mode === m ? "var(--primary)" : undefined }} aria-pressed={mode === m} onClick={() => setMode(m)}>
             <Icon size={22} aria-hidden style={{ color: "var(--primary)" }} /><span className="small bold">{label}</span>
           </button>
@@ -251,19 +256,15 @@ export function LogPage() {
             <div className="list">
               {results.map((f) => (
                 <button key={f.key} className="list-item" style={{ background: "none", border: 0, textAlign: "left", cursor: "pointer" }}
-                  onClick={() => {
-                    const amount = f.unit === "pc" ? 1 : 100;
-                    const item = itemFromFood(f, amount);
-                    if (draft) setDraft({ ...draft, items: [...draft.items, { ...item, originalAmount: amount }], edited: true });
-                    else openDraft([item], "manual");
-                    setQuery("");
-                  }}>
+                  onClick={() => { addFood(f, f.unit === "pc" ? 1 : 100); setQuery(""); }}>
                   <span className="grow"><span className="title">{f.name}</span><br /><span className="xs muted">{Math.round(nutrientsFor(f, f.unit === "pc" ? 1 : 100).kcal)} kcal per {f.unit === "pc" ? "piece" : `100 ${f.unit}`}</span></span>
                 </button>
               ))}
             </div>
           </div>
         )}
+        {mode === "scan" && <ScanPanel ownFoods={custom.data ?? ([] as OwnFoodRow[])} onFood={addFood} />}
+        {mode === "search" && <p className="xs muted"><Link to="/food/recipes"><ChefHat size={13} aria-hidden /> My recipes</Link>: build a dish from ingredients once, then log it by the serving.</p>}
         {mode === "saved" && (
           saved.data?.length ? (
             <div className="list">

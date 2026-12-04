@@ -8,7 +8,10 @@ import type { Effort } from "./ai.ts";
 import { contextText, FOOD_CATALOG, loadFoods, memberContext } from "./health.ts";
 import type { MemberContext } from "./health.ts";
 import { balancePlan, fixPieceAmounts, MEAL_SLOTS, memberDayTotals, validatePlan } from "./core/planner.ts";
-import type { DayPlan, MemberTarget } from "./core/planner.ts";
+import type { DayPlan, MealSlot, MemberTarget } from "./core/planner.ts";
+import { SLOT_LABELS } from "./core/planner.ts";
+import { rulesWithOwnFoods } from "./core/ownFoods.ts";
+import { currentPlan } from "./plans.ts";
 import { foodConflicts } from "./core/safety.ts";
 import { enforceFoodRules, foodRulesFor, rulesPromptText } from "./core/foodRules.ts";
 import type { FoodRule } from "./core/foodRules.ts";
@@ -78,6 +81,8 @@ export interface PlanRequest {
   origin: "agent" | "user";
   notes?: string | null;
   availableIngredients?: string | null;
+  /** Change only this meal of the existing plan for the date; the rest of the day stays. */
+  onlySlot?: MealSlot | null;
 }
 
 /** What's recorded in the kitchen (soonest to expire first), so plans use what's at home before buying more. */
@@ -92,6 +97,27 @@ async function kitchenStockText(a: Admin, userId: string, date: string): Promise
     const item = (p: { food_key: string; name: string; quantity: number | null; expires_on: string | null }) =>
       `${p.name.split(/[,(]/)[0].trim()} [${p.food_key}]${p.quantity != null ? ` ${Math.round(Number(p.quantity))}` : ""}${p.expires_on && p.expires_on <= date ? " (use today)" : p.expires_on ? ` (use by ${p.expires_on})` : ""}`;
     return `Kitchen stock (use these first where they fit, especially items to use soon; food_key in brackets, amount in the food's unit): ${rows.map(item).join(", ")}.`;
+  } catch {
+    return "";
+  }
+}
+
+/** Instruction for changing one meal and keeping the rest of the day. */
+function changeOneText(plan: DayPlan, slot: MealSlot): string {
+  const current = plan.meals.find((m) => m.slot === slot);
+  const rest = plan.meals.filter((m) => m.slot !== slot).map((m) => `${m.time} ${SLOT_LABELS[m.slot]}: ${m.title}`).join("; ");
+  return `Change only the ${SLOT_LABELS[slot].toLowerCase()} (${slot}). Return exactly one meal, with slot "${slot}", that is clearly different from the current "${current?.title ?? ""}" and fits the rest of the day, which stays as it is: ${rest || "nothing else planned"}. Keep its time near ${current?.time ?? "the usual time"}. Put prep_ahead tasks only for this meal (for_slot "${slot}"); keep the rationale short.`;
+}
+
+/** The kitchen's weekly food budget, if someone set one. */
+async function budgetText(a: Admin, userId: string, people: number): Promise<string> {
+  try {
+    const { data: scope } = await a.rpc("kitchen_scope", { p_user: userId });
+    if (!scope) return "";
+    const { data } = await a.from("kitchen_settings").select("weekly_budget_inr").eq("scope_id", scope).maybeSingle();
+    const week = data?.weekly_budget_inr;
+    if (!week) return "";
+    return `Food budget: about ₹${week} a week for this kitchen (${people === 1 ? "one person" : `${people} people`}), roughly ₹${Math.round(week / 7)} a day for everything bought. Choose economical everyday foods (dals, seasonal vegetables, eggs, millets, curd) and keep costly items (paneer, nuts, mutton, prawns, imported fruit) occasional so the week stays within it.`;
   } catch {
     return "";
   }
@@ -112,17 +138,22 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
   for (let i = 0; i < eligible.length; i++) contexts.push(await memberContext(a, eligible[i], req.date, labels[i]));
   const foods = await loadFoods(a, eligible);
   // Food rules from each person's labs and conditions, enforced below whatever the AI returns.
-  const rules = new Map<string, FoodRule[]>(contexts.map((c) => [c.id, foodRulesFor({ labs: c.labs, conditions: c.conditions, today: req.date, vitals: c.readings })]));
+  // Own foods (recipes, packaged foods) inherit the rules through their ingredients, sugar and salt.
+  const rules = new Map<string, FoodRule[]>(contexts.map((c) => [c.id, rulesWithOwnFoods(foodRulesFor({ labs: c.labs, conditions: c.conditions, today: req.date, vitals: c.readings }), foods.values())]));
   const custom = [...foods.values()].filter((f) => f.key.startsWith("u_"));
+  const base = req.onlySlot ? await currentPlan(a, req.ownerId, req.date) : null;
+  if (req.onlySlot && !base?.content.meals.some((m) => m.slot === req.onlySlot)) throw new HttpError(404, "That meal isn't in the plan any more. Refresh and try again.", "no_meal");
 
   const content = [
     `Plan the meals for ${WEEKDAYS[weekdayOf(req.date)]}, ${req.date}, for ${eligible.length === 1 ? "one person" : `${eligible.length} people who live together and want to share meals where it suits both`}.`,
     ...contexts.map(contextText),
     ...contexts.map((c) => rulesPromptText(c.label, rules.get(c.id) ?? [])),
-    custom.length ? `Custom foods (per 100 g unless "pc"): ${custom.map((f) => `${f.key} | ${f.name} | P ${f.protein_g} C ${f.carbs_g} F ${f.fat_g} fibre ${f.fibre_g} | ${f.unit}`).join("; ")}` : "",
+    custom.length ? `Custom foods (per 100 g or 100 ml; "pc" means per piece or, for recipes, per serving): ${custom.map((f) => `${f.key} | ${f.name}${f.recipe ? " (home recipe)" : f.barcode || f.brand ? " (packaged)" : ""} | P ${f.protein_g} C ${f.carbs_g} F ${f.fat_g} fibre ${f.fibre_g} | ${f.unit} | ${f.diet ?? "nonveg"}${f.allergens?.length ? ` | allergens: ${f.allergens.join(",")}` : ""}`).join("; ")}` : "",
     req.notes ? `Requests from the household: ${req.notes.slice(0, 600)}` : "",
     req.availableIngredients ? `Ingredients at home to use up: ${req.availableIngredients.slice(0, 600)}` : "",
     await kitchenStockText(a, eligible[0], req.date),
+    await budgetText(a, eligible[0], eligible.length),
+    base ? changeOneText(base.content, req.onlySlot!) : "",
   ].filter(Boolean).join("\n\n");
 
   const { data, model } = await structured({
@@ -169,6 +200,13 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     prep_ahead: (data.prep_ahead ?? []).map((p) => ({ when: p.when, task: p.task.trim().slice(0, 120), for_slot: p.for_slot ?? null })).filter((p) => p.task),
   };
 
+  if (base && req.onlySlot) {
+    const fresh = plan.meals.find((m) => m.slot === req.onlySlot);
+    if (!fresh) throw new HttpError(502, "The new meal didn't come back. Try again.", "plan_invalid");
+    plan.meals = [...structuredClone(base.content.meals).filter((m) => m.slot !== req.onlySlot), fresh];
+    plan.rationale = base.content.rationale;
+    plan.prep_ahead = [...(base.content.prep_ahead ?? []).filter((p) => p.for_slot !== req.onlySlot), ...(plan.prep_ahead ?? []).filter((p) => p.for_slot === req.onlySlot)];
+  }
   for (const ctx of contexts) {
     const keys = plan.meals.flatMap((m) => m.dishes.flatMap((d) => d.portions.filter((p) => p.member_id === ctx.id).flatMap((p) => p.ingredients.map((i) => i.food_key))));
     const conflicts = foodConflicts(keys, foods, { allergies: ctx.profile.allergies, diet: ctx.profile.diet_type });

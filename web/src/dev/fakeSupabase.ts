@@ -95,7 +95,12 @@ const store: Record<string, Record<string, unknown>[]> = {
   ai_messages: [],
   device_links: [],
   saved_meals: [],
-  foods: [],
+  foods: [
+    { id: "fd1", key: "u_demo_pappu", owner_id: ME, name: "Amma's tomato pappu", aliases: [], category: "dish", unit: "pc", grams_per_piece: 250, cooked_factor: null, kcal: 214, protein_g: 11.2, carbs_g: 28.6, fat_g: 5.4, fibre_g: 4.9, diet: "veg", allergens: ["milk"], source: "Your recipe", kind: "dish", barcode: null, brand: null, sugar_g: null, salt_g: null,
+      recipe: { servings: 4, cooked_weight_g: 1000, ingredients: [{ food_key: "toor_dal", amount: 200 }, { food_key: "tomato", amount: 200 }, { food_key: "onion", amount: 80 }, { food_key: "ghee", amount: 15 }], steps: ["Pressure-cook dal with tomato and turmeric.", "Temper with ghee, mustard and curry leaves."] } },
+    { id: "fd2", key: "u_demo_oats", owner_id: ME, name: "Masala oats (sample)", aliases: ["Sample brand"], category: "snack", unit: "g", grams_per_piece: null, cooked_factor: null, kcal: 389, protein_g: 11, carbs_g: 61, fat_g: 8, fibre_g: 9.5, diet: "veg", allergens: ["gluten", "wheat"], source: "Open Food Facts / label", kind: "ingredient", barcode: "0000000000017", brand: "Sample brand", sugar_g: 3, salt_g: 2, recipe: null },
+  ],
+  kitchen_settings: [{ scope_id: HOUSE, weekly_budget_inr: 2500, updated_by: ME }],
   habit_checkins: checkins,
   mindful_sessions: [{ id: "ms1", user_id: ME, seconds: 120 }, { id: "ms2", user_id: ME, seconds: 180 }],
   achievements: [{ user_id: ME, badge: "first_step", earned_at: iso(d(-18)) }, { user_id: ME, badge: "hydrated_3", earned_at: iso(d(-9)) }, { user_id: ME, badge: "together", earned_at: iso(d(-3)) }],
@@ -268,6 +273,9 @@ export const supabase = {
   functions: {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
+      const sample = { barcode: "0000000000024", name: "Ragi biscuits (sample)", brand: "Sample brand", unit: "g", protein_g: 7.5, carbs_g: 66, fat_g: 18, fibre_g: 4, kcal_label: 460, sugar_g: 24, salt_g: 0.7, serving_size: 25, diet: null, allergens: ["gluten", "milk", "wheat"], missing: [] };
+      if (name === "food-lookup") return { data: { status: "found", draft: sample, warnings: [] }, error: null };
+      if (name === "estimate-food" && (opts?.body as { label_photo_path?: string } | undefined)?.label_photo_path) return { data: { draft: { ...sample, barcode: null, diet: "veg" }, warnings: [], unclear: ["salt"] }, error: null };
       if (name === "kitchen" && opts?.body?.action === "alternatives") return { data: { from: "chicken", per_label: "100 g", ai: true, options: [
         { food_key: "paneer", name: "Paneer", amount_label: "140 g", at_home: false, reason: "Same protein, works in a masala gravy" },
         { food_key: "egg", name: "Egg, whole", amount_label: "4 eggs", at_home: false, reason: "Cheapest protein; make an egg curry" },

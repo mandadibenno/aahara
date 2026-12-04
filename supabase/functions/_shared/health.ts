@@ -13,6 +13,8 @@ import type { FoodRule } from "./core/foodRules.ts";
 import { homeAverage, VITAL_META } from "./core/vitals.ts";
 import type { DatedReading, VitalKind } from "./core/vitals.ts";
 import type { FoodLike } from "./core/nutrition.ts";
+import { rulesWithOwnFoods } from "./core/ownFoods.ts";
+import type { OwnFood } from "./core/ownFoods.ts";
 import { HttpError } from "./http.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -354,8 +356,8 @@ export function lifestyleText(p: Pick<Profile, "work_pattern" | "sleep_quality" 
 }
 
 /** Reference foods (from code) plus custom foods of the given people. */
-export async function loadFoods(a: Admin, ownerIds: string[]): Promise<Map<string, FoodLike & { name: string }>> {
-  const map = new Map<string, FoodLike & { name: string }>(FOODS.map((f) => [f.key, f]));
+export async function loadFoods(a: Admin, ownerIds: string[]): Promise<Map<string, OwnFood & { name: string }>> {
+  const map = new Map<string, OwnFood & { name: string }>(FOODS.map((f) => [f.key, f]));
   if (ownerIds.length) {
     const { data } = await a.from("foods").select("*").in("owner_id", ownerIds);
     for (const f of data ?? []) {
@@ -363,6 +365,8 @@ export async function loadFoods(a: Admin, ownerIds: string[]): Promise<Map<strin
         key: f.key, name: f.name, unit: f.unit, category: f.category,
         protein_g: Number(f.protein_g), carbs_g: Number(f.carbs_g), fat_g: Number(f.fat_g), fibre_g: Number(f.fibre_g),
         grams_per_piece: f.grams_per_piece, cooked_factor: f.cooked_factor, diet: f.diet, allergens: f.allergens,
+        barcode: f.barcode, brand: f.brand, recipe: f.recipe,
+        sugar_g: f.sugar_g == null ? null : Number(f.sugar_g), salt_g: f.salt_g == null ? null : Number(f.salt_g),
       });
     }
   }
@@ -417,16 +421,20 @@ export async function foodRulesForPeople(a: Admin, ids: string[], today: string)
     a.from("health_conditions").select("user_id, name, status").in("user_id", ids).neq("status", "resolved"),
     a.from("profiles").select("id, timezone").in("id", ids),
   ]);
-  const readings = await homeReadings(a, ids, today, (id) => tzs.data?.find((p) => p.id === id)?.timezone ?? "Asia/Kolkata");
+  const [readings, foods] = await Promise.all([
+    homeReadings(a, ids, today, (id) => tzs.data?.find((p) => p.id === id)?.timezone ?? "Asia/Kolkata"),
+    loadFoods(a, ids),
+  ]);
   if (labs.error) throw labs.error;
   if (conds.error) throw conds.error;
   for (const id of ids) {
-    out.set(id, foodRulesFor({
+    // Own recipes and packaged foods inherit the rules (core/ownFoods.ts).
+    out.set(id, rulesWithOwnFoods(foodRulesFor({
       today,
       labs: (labs.data ?? []).filter((l) => l.user_id === id).map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
       conditions: (conds.data ?? []).filter((c) => c.user_id === id).map((c) => c.name),
       vitals: readings.get(id) ?? [],
-    }));
+    }), foods.values()));
   }
   return out;
 }
