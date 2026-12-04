@@ -5,7 +5,7 @@ import { addDays, inTimeRange, localDate, localParts, localTime, wakingFraction,
 
 export type ReminderKind =
   | "meal" | "water" | "walk" | "medication" | "sleep" | "weigh_in"
-  | "checkup" | "grocery" | "meal_prep" | "food_log" | "custom";
+  | "checkup" | "grocery" | "meal_prep" | "food_log" | "custom" | "briefing" | "workout";
 
 export interface ReminderSchedule {
   times: string[]; // local "HH:MM"
@@ -60,6 +60,8 @@ export interface ReminderContext {
   stepsToday: number | null;
   stepsTarget: number;
   weighedToday: boolean;
+  /** A workout or exercise session is already logged today. */
+  workedOutToday?: boolean;
   plannedMeal?: { title: string; summary: string } | null;
   name?: string | null;
 }
@@ -108,6 +110,9 @@ export function evaluateReminder(r: ReminderRow, ctx: ReminderContext): Reminder
     case "weigh_in":
       if (ctx.weighedToday) return skip("already weighed");
       return send(r.body || "Weigh yourself before breakfast, after the toilet, in light clothes.", "/progress");
+    case "workout":
+      if (ctx.workedOutToday) return skip("already worked out");
+      return send(r.body || "Time for today's workout. Your plan is ready in Ojas.", "/move/workouts");
     case "food_log":
       if (ctx.foodLogsToday >= 3) return skip("enough logged");
       return send(r.body || "A quick photo of today's meals keeps tomorrow's plan accurate.", "/log");

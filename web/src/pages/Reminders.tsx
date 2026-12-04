@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BellRing, Plus, Trash2 } from "../components/icons.tsx";
+import { BellRing, Plus, Send, Trash2 } from "../components/icons.tsx";
 import { useReminders, useSettings, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
+import { callFunction } from "../lib/api.ts";
 import { enablePush, pushSupported } from "../lib/push.ts";
 import type { Reminder } from "../lib/types.ts";
 import { reminderCanSpeak, reminderSpoken } from "@core/briefing.ts";
@@ -10,10 +11,13 @@ import { Alert, Button, Card, Field, Sheet, Switch, useToast } from "../componen
 import { PageHeader } from "../components/brand.tsx";
 
 const KIND_LABEL: Record<string, string> = {
-  meal: "Meals", water: "Water", walk: "Walks", medication: "Medicines", sleep: "Sleep", weigh_in: "Weigh-ins",
-  checkup: "Check-ups", grocery: "Groceries", meal_prep: "Meal prep", food_log: "Food log", custom: "Other",
+  briefing: "Morning briefing", meal: "Meals", water: "Water", walk: "Walks", medication: "Medicines", sleep: "Sleep", weigh_in: "Weigh-ins",
+  checkup: "Check-ups", grocery: "Groceries", meal_prep: "Meal prep", food_log: "Food log", workout: "Workouts", custom: "Other",
 };
 const SMART: Record<string, string> = {
+  briefing: "Today's planned meals and reminders, in one notification.",
+  grocery: "Lists what tomorrow's plan still needs; skipped when there's nothing to buy.",
+  workout: "Skipped if you've already logged a workout today.",
   water: "Sent only when you're behind your water pace.",
   walk: "Sent only when your steps are behind for the time of day.",
   meal: "Skipped if you've already logged that meal; shows your planned dish.",
@@ -38,6 +42,20 @@ export function Reminders() {
   const perm = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["reminders"] });
+  const [testing, setTesting] = useState(false);
+  async function sendTest() {
+    setTesting(true);
+    try {
+      const r = await callFunction<{ devices: number; sent: number; push_configured: boolean }>("account", { action: "test_push" });
+      toast(!r.push_configured ? "Phone notifications aren't set up on the server yet. The test is in your inbox."
+        : r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"}. It should arrive in a few seconds.`
+        : r.devices ? "Couldn't reach this device. Turn notifications off and on again." : "No device has notifications turned on yet.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't send the test.");
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function toggle(r: Reminder, enabled: boolean) {
     await supabase.from("reminders").update({ enabled }).eq("id", r.id);
@@ -95,6 +113,15 @@ export function Reminders() {
         </Alert>
       )}
 
+      {perm === "granted" && (
+        <Card title="Notifications on this device">
+          <div className="row">
+            <span className="small muted grow">Check that reminders reach this phone or browser.</span>
+            <Button size="sm" variant="secondary" onClick={sendTest} disabled={testing}><Send size={16} aria-hidden /> {testing ? "Sending…" : "Send test notification"}</Button>
+          </div>
+        </Card>
+      )}
+
       {groups.map((k) => (
         <Card key={k} title={KIND_LABEL[k]}>
           {SMART[k] && <p className="xs muted" style={{ marginBottom: 6 }}>{SMART[k]}</p>}
@@ -128,7 +155,7 @@ export function Reminders() {
             {!edit.id && (
               <Field label="Type">{(id) => (
                 <select id={id} className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
-                  {["custom", "checkup", "medication", "water", "walk", "meal_prep", "grocery"].map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                  {["custom", "checkup", "medication", "water", "walk", "workout", "meal_prep", "grocery", "briefing"].map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
                 </select>
               )}</Field>
             )}

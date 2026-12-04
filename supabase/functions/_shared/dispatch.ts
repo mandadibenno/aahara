@@ -4,6 +4,9 @@ import { evaluateReminder, nextFireAt } from "./core/reminders.ts";
 import type { ReminderContext, ReminderRow } from "./core/reminders.ts";
 import { addDays, localDate, zonedToUtc } from "./core/time.ts";
 import { buildList, eveningReminder } from "./core/grocery.ts";
+import { buildBriefing, reminderCanSpeak, remindersOn } from "./core/briefing.ts";
+import type { DayPlan } from "./core/planner.ts";
+import { localWeekday } from "./core/reminders.ts";
 import { loadKitchen } from "./grocery.ts";
 import { notify } from "./push.ts";
 import type { Admin } from "./supabase.ts";
@@ -12,6 +15,8 @@ const STALE_MS = 30 * 60_000; // a reminder missed by more than 30 min (e.g. out
 // In Office Mode with focus on, only reminders that matter during work go out. The grocery reminder is
 // not held: its whole point is to catch you on the way home from work, at the time you chose.
 const OFFICE_HOLD = new Set(["walk", "meal_prep", "weigh_in", "custom"]);
+// Left out of the morning briefing's reminder list: the briefing itself, and ones it already covers or that repeat all day.
+const BRIEFING_SKIP = new Set(["briefing", "meal", "water", "food_log"]);
 
 export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ initialised: number; sent: number; skipped: number }> {
   const { data: due, error } = await a.from("reminders").select("*").eq("enabled", true)
@@ -49,13 +54,15 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
       if (!ctx) {
         const today = localDate(now, tz);
         const midnight = zonedToUtc(today, "00:00", tz).toISOString();
-        const [logs, water, steps, weighed, target, planRow] = await Promise.all([
+        const [logs, water, steps, weighed, target, planRow, exercised, trained] = await Promise.all([
           a.from("food_logs").select("meal_slot").eq("user_id", userId).eq("log_date", today),
           a.from("water_logs").select("amount_ml").eq("user_id", userId).eq("log_date", today),
           a.from("wearable_daily").select("value").eq("user_id", userId).eq("date", today).eq("metric", "steps").maybeSingle(),
           a.from("weight_logs").select("id").eq("user_id", userId).gte("measured_at", midnight).limit(1),
           a.from("nutrition_targets").select("water_ml").eq("user_id", userId).lte("effective_date", today).order("effective_date", { ascending: false }).limit(1).maybeSingle(),
           a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+          a.from("exercise_sessions").select("id").eq("user_id", userId).eq("session_date", today).limit(1),
+          a.from("workout_logs").select("id").eq("user_id", userId).eq("performed_on", today).limit(1),
         ]);
         plan = planRow.data?.content ?? null;
         ctx = {
@@ -71,6 +78,7 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
           stepsToday: steps.data ? Number(steps.data.value) : null,
           stepsTarget: p.steps_target,
           weighedToday: (weighed.data ?? []).length > 0,
+          workedOutToday: (exercised.data ?? []).length > 0 || (trained.data ?? []).length > 0,
           name: p.display_name,
         };
       }
@@ -90,6 +98,16 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
         } catch (e) {
           console.error("grocery reminder list failed", e instanceof Error ? e.message : e);
         }
+      }
+      if (r.kind === "briefing" && decision.action === "send") {
+        // Built from today's saved plan and reminders, with the same rules as the Alexa update: no AI,
+        // and nothing medical (medicine reminders are left out), since it can show on a lock screen.
+        const today = localDate(now, tz);
+        const { data: all } = await a.from("reminders").select("kind, title, schedule, medication_id").eq("user_id", userId).eq("enabled", true);
+        const shared = (all ?? []).filter((x) => !BRIEFING_SKIP.has(x.kind) && reminderCanSpeak(x.kind, x.medication_id));
+        const body = buildBriefing({ kind: "morning", plans: plan ? [{ who: null, plan: plan as unknown as DayPlan }] : [], reminders: remindersOn(shared, today, localWeekday(now, tz)) })
+          .replace(/^Good morning! Here's today in Ojas\. /, "").replace(/ Have a good day!$/, "");
+        decision = { action: "send", reason: null, title: `Good morning${p.display_name ? `, ${p.display_name.split(" ")[0]}` : ""}`, body, url: "/" };
       }
       if (decision.action === "send") {
         await notify(a, userId, r.kind, { title: decision.title ?? r.title, body: decision.body ?? "", url: decision.url ?? "/", tag: `reminder-${r.kind}` }, r.id, r.kind === "medication");

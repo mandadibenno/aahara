@@ -49,8 +49,8 @@ export async function sendPush(a: Admin, userId: string, payload: PushPayload, u
   return ok;
 }
 
-/** Stores the notification in the in-app inbox and sends it as a push where possible. */
-export async function notify(a: Admin, userId: string, kind: string, payload: PushPayload, reminderId: string | null = null, urgent = false) {
+/** Stores the notification in the in-app inbox and sends it as a push where possible. Returns how many devices got it. */
+export async function notify(a: Admin, userId: string, kind: string, payload: PushPayload, reminderId: string | null = null, urgent = false): Promise<number> {
   const sent = await sendPush(a, userId, payload, urgent);
   await a.from("notifications").insert({
     user_id: userId,
@@ -61,4 +61,5 @@ export async function notify(a: Admin, userId: string, kind: string, payload: Pu
     url: payload.url ?? null,
     status: sent > 0 ? "sent" : "inbox",
   });
+  return sent;
 }

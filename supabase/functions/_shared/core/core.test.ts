@@ -222,6 +222,8 @@ describe("reminders", () => {
     expect(evaluateReminder(r("walk"), base).action).toBe("skip"); // 6000 >= 4000 expected
     expect(evaluateReminder(r("meal", { meal_slot: "breakfast" }), base).action).toBe("skip");
     expect(evaluateReminder(r("meal", { meal_slot: "lunch" }), base).action).toBe("send");
+    expect(evaluateReminder(r("workout"), base)).toMatchObject({ action: "send", url: "/move/workouts" });
+    expect(evaluateReminder(r("workout"), { ...base, workedOutToday: true })).toMatchObject({ action: "skip", reason: "already worked out" });
   });
   it("respects quiet hours except for medicines", () => {
     const night = { ...base, now: zonedToUtc("2026-12-01", "23:00", IST) };

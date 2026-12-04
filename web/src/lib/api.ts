@@ -1,6 +1,7 @@
 // Calls to Supabase Edge Functions. All AI work and privileged actions run
 // server-side; the browser only sends the user's own session token.
 import { FunctionRegion, FunctionsHttpError } from "@supabase/supabase-js";
+import { sniffImage, stripImageMetadata } from "./imageMeta.ts";
 import { config } from "../env.ts";
 import { supabase } from "./supabase.ts";
 
@@ -96,19 +97,30 @@ export async function sha256File(file: File): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const UNSUPPORTED_PHOTO = "This photo's format isn't supported here. Please choose a JPEG, PNG or WebP photo (on iPhone: Settings → Camera → Formats → Most Compatible).";
+
+/** The same file with hidden metadata (location, camera details) removed and the picture unchanged; throws if that isn't possible. */
+async function withoutMetadata(file: File): Promise<File> {
+  const clean = stripImageMetadata(new Uint8Array(await file.arrayBuffer()));
+  if (!clean) throw new ApiError(UNSUPPORTED_PHOTO);
+  const format = sniffImage(clean)!;
+  return new File([clean as Uint8Array<ArrayBuffer>], file.name, { type: `image/${format}` });
+}
+
 /**
  * Re-encodes every photo before upload: at most `max` px on the long side, JPEG. Faster uploads and AI calls,
  * less storage, and the re-encode drops EXIF metadata such as the phone's GPS location. 1280 px is above what
  * OpenAI and Gemini use for a food photo (both work at about 768 px on the short side); labels pass 2000 so
- * small print stays readable. If the browser can't decode the format, the original is uploaded unchanged.
+ * small print stays readable. If the browser can't decode the photo, a JPEG, PNG or WebP still has its
+ * metadata removed byte by byte; anything else is refused. A photo is never uploaded with its metadata.
  */
 export async function downscaleImage(file: File, max = 1280, quality = 0.82): Promise<File> {
-  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  if (!file.type.startsWith("image/") && !/\.(heic|heif|jpe?g|png|webp)$/i.test(file.name)) throw new ApiError(UNSUPPORTED_PHOTO);
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    return file;
+    return withoutMetadata(file);
   }
   const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -117,7 +129,12 @@ export async function downscaleImage(file: File, max = 1280, quality = 0.82): Pr
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", quality));
-  return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : withoutMetadata(file);
+}
+
+/** Medical report images lose their metadata but keep every pixel (no re-encoding); PDFs are unchanged. */
+export async function cleanReportFile(file: File): Promise<File> {
+  return file.type === "application/pdf" ? file : withoutMetadata(file);
 }
 
 /** Undoes something the assistant did (only rows it created, only your own). */

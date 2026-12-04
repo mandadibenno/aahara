@@ -66,7 +66,7 @@ const Recipes = lazy(() => import("./pages/Recipes.tsx").then((m) => ({ default:
 /** Old addresses (bookmarks, notifications already sent) keep working. */
 function Moved({ to }: { to: string }) {
   const p = useParams();
-  return <Navigate to={to.replace(/:(w+)/g, (_, k: string) => p[k] ?? "")} replace />;
+  return <Navigate to={to.replace(/:(\w+)/g, (_, k: string) => p[k] ?? "")} replace />;
 }
 
 /** Keeps screens fresh when the background agent writes plans, analyses or notifications. */

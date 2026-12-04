@@ -77,7 +77,9 @@ export async function runTask(a: Admin, t: AgentTask): Promise<Record<string, un
     case "daily_summary":
       if (!t.user_id || !t.target_date) throw new HttpError(400, "daily_summary needs user and date");
       // Nothing logged or synced that day: no AI call, no note.
-      return (await dailySummary(a, t.user_id, t.target_date)) ? { ok: true } : { skipped: "nothing logged" };
+      if (!(await dailySummary(a, t.user_id, t.target_date))) return { skipped: "nothing logged" };
+      await notify(a, t.user_id, "daily_summary", { title: "Your day in Ojas", body: "Tonight's summary is ready: what went well and one thing for tomorrow.", url: "/health/summary", tag: `summary-${t.target_date}` });
+      return { ok: true };
     case "weekly_report":
       if (!t.user_id || !t.target_date) throw new HttpError(400, "weekly_report needs user and date");
       if (!(await weeklyReport(a, t.user_id, t.target_date))) return { skipped: "nothing logged this week" };

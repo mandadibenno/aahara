@@ -1,0 +1,72 @@
+# Nightly Ojas backup. Lives in the PRIVATE repository mandadibenno/ojas-backups as
+# .github/workflows/backup.yml; the script itself is read from the public app repository.
+# Outputs are encrypted with age before upload; GitHub e-mails the repository owner if a run fails.
+name: Ojas backup
+on:
+  schedule:
+    - cron: "30 21 * * *" # 03:00 India time
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Back up all files, not only changed ones
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+concurrency: backup
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mandadibenno/aahara
+          ref: ${{ vars.APP_REF || 'rebuild/healthcare' }}
+          sparse-checkout: ops/backup
+          path: app
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age jq >/dev/null
+      - name: Full on Sundays and when asked; otherwise files changed since the last good backup
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=""
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 6 ]; then
+            since=$(gh run list -R "${{ github.repository }}" --workflow backup.yml --status success --limit 1 --json createdAt -q '.[0].createdAt // ""')
+          fi
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+      - name: Back up, verify and encrypt
+        id: run
+        env:
+          PGCONN: ${{ secrets.PGCONN }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          BACKUP_URL: ${{ vars.BACKUP_URL }}
+          BACKUP_SECRET: ${{ secrets.BACKUP_SECRET }}
+          FILES_SINCE: ${{ steps.mode.outputs.since }}
+          OUT: ${{ github.workspace }}/out
+        run: bash app/ops/backup/backup.sh
+      - name: Keep the encrypted backup for 90 days
+        if: always() && hashFiles('out/*.age') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ojas-backup-${{ github.run_id }}
+          path: |
+            out/*.age
+            out/SHA256SUMS-*.txt
+            out/summary.json
+          retention-days: 90
+          compression-level: 0
+      - name: Report to Ojas (Admin → AI → Storage)
+        if: always()
+        env:
+          BACKUP_URL: ${{ vars.BACKUP_URL }}
+          BACKUP_SECRET: ${{ secrets.BACKUP_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -f out/summary.json ]; then r=$(jq -c --arg u "$RUN_URL" '. + {run_url: $u}' out/summary.json)
+          else r=$(jq -nc --arg u "$RUN_URL" '{ok: false, kind: "incremental", note: "The backup stopped before finishing. See the run log.", run_url: $u}'); fi
+          curl -fsS -X POST "$BACKUP_URL" -H "Content-Type: application/json" -H "x-backup-secret: $BACKUP_SECRET" -d "{\"action\":\"report\",\"report\":$r}"

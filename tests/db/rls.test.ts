@@ -190,7 +190,7 @@ describe("background agent queue", () => {
 describe("reminders", () => {
   it("seeds defaults once and resets the schedule when edited", async () => {
     const n = await asUser(db, N, () => rows<{ n: number }>("select public.seed_default_reminders() as n"));
-    expect(n[0].n).toBe(11);
+    expect(n[0].n).toBe(13);
     expect((await asUser(db, N, () => rows<{ n: number }>("select public.seed_default_reminders() as n")))[0].n).toBe(0);
     await db.query("update public.reminders set next_fire_at = now() where user_id = $1", [N]);
     await asUser(db, N, () => rows("update public.reminders set schedule = '{\"times\": [\"09:00\"]}' where user_id = $1 and kind = 'walk'", [N]));

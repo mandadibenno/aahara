@@ -125,3 +125,7 @@ import_map = "./functions/deno.json"
 [functions.alexa]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+[functions.backup]
+verify_jwt = false
+import_map = "./functions/deno.json"

@@ -63,6 +63,11 @@ export function useStorageStats() {
     },
   });
 }
+export interface BackupRun { id: string; created_at: string; ok: boolean; kind: "full" | "incremental"; db_bytes: number | null; files: number | null; file_bytes: number | null; tables_checked: number | null; mismatches: number | null; note: string | null; run_url: string | null }
+export function useBackupRuns() {
+  return useQuery({ queryKey: ["backup_runs"], queryFn: () => rows<BackupRun[]>(supabase.from("backup_runs").select("id, created_at, ok, kind, db_bytes, files, file_bytes, tables_checked, mismatches, note, run_url").order("created_at", { ascending: false }).limit(7)) });
+}
+
 export const bytes = (n: number | null | undefined) => {
   const v = Number(n ?? 0);
   return v >= 1e9 ? `${(v / 1e9).toFixed(2)} GB` : v >= 1e6 ? `${(v / 1e6).toFixed(1)} MB` : v >= 1e3 ? `${Math.round(v / 1e3)} kB` : `${v} B`;

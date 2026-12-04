@@ -53,6 +53,29 @@ Check the agent (read-only):
 npx -y supabase@3.4.0 db query --read-only --remote=matqqfivsgqjekdlfkjh "select status_code, left(content::text,200), created from net._http_response order by created desc limit 3"
 ```
 
+## Staging website (Cloudflare Pages)
+
+The staging site is a static build hosted on Cloudflare Pages, so it works with your PC switched off.
+
+| | |
+|---|---|
+| Pages project | `ojas-staging` → https://ojas-staging.pages.dev |
+| Custom address | https://ojas-staging.pramodbenno.in (CNAME at Hostinger → `ojas-staging.pages.dev`) |
+| Build | `cd web` then `npm run build:staging` (reads `web/.env.staging.local`; adds `_redirects` and security headers, and `noindex` so search engines skip it) |
+| Deploy | `npx -y wrangler@4 pages deploy dist --project-name ojas-staging --branch main` from `web` |
+
+`APP_ORIGINS` on ojas-staging lists both addresses. Production (app.pramodbenno.in on GitHub Pages) is separate and unchanged.
+
+In ojas-staging → Authentication → URL configuration: Site URL `https://ojas-staging.pramodbenno.in`; redirect URLs `https://ojas-staging.pramodbenno.in/**`, `https://ojas-staging.pages.dev/**` and `http://localhost:5175/**`.
+
+## Notifications
+
+`VAPID_KEYS` and `VAPID_CONTACT` are set on ojas-staging (generated 4 Dec 2026; the public key is in `web/.env.staging.local`). If you ever regenerate them, every device must turn notifications off and on again. **Reminders → Send test notification** checks a device. On iPhone, notifications need iOS 16.4+ and Ojas added to the Home Screen (Share → Add to Home Screen), opened from there.
+
+## Backups
+
+See [backups.md](backups.md).
+
 ## Web app settings
 
 - In `web/.env.staging.local`, set `VITE_VAPID_PUBLIC_KEY` to the public key printed by `gen-vapid.ts`.

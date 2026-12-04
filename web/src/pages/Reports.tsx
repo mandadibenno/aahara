@@ -9,7 +9,7 @@ import { usableLab } from "../lib/health.ts";
 import { citedParts, labKey, resultsByTest } from "../lib/records.ts";
 import type { LabResult } from "../lib/types.ts";
 import { supabase } from "../lib/supabase.ts";
-import { callFunction, sha256File, uploadPrivate } from "../lib/api.ts";
+import { callFunction, cleanReportFile, sha256File, uploadPrivate } from "../lib/api.ts";
 import { recordDate, labNum } from "../lib/format.ts";
 import { Alert, Button, Card, Chip, Empty, Loading, ProvenanceChip, Segmented, useToast } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
@@ -44,9 +44,10 @@ export function Reports() {
         toast("You've already uploaded this report.");
         return;
       }
-      const path = await uploadPrivate("medical-documents", uid, file);
+      const clean = await cleanReportFile(file);
+      const path = await uploadPrivate("medical-documents", uid, clean);
       const { data, error: err } = await supabase.from("medical_documents").insert({
-        user_id: uid, storage_path: path, file_name: file.name.slice(0, 200), mime_type: file.type, size_bytes: file.size, sha256: sha,
+        user_id: uid, storage_path: path, file_name: file.name.slice(0, 200), mime_type: clean.type, size_bytes: clean.size, sha256: sha,
       }).select("id").single();
       if (err) throw new Error(err.message);
       if (aiOn) await callFunction("analyze-report", { document_id: data.id });

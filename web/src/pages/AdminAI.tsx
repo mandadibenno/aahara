@@ -12,7 +12,7 @@ import { PageHeader } from "../components/brand.tsx";
 import { relativeTime } from "../lib/format.ts";
 import {
   benchTable, bytes, ms, perUserMonthly, runBenchmark, saveProvider, saveRoute, saveSettings, savePrice, testProviders, tokens, usd,
-  useAiStats, useAiStatus, useAlerts, useBenchResults, useIsAdmin, usePrices, useRoutes, useStorageStats,
+  useAiStats, useAiStatus, useAlerts, useBenchResults, useIsAdmin, usePrices, useBackupRuns, useRoutes, useStorageStats,
 } from "../lib/aiAdmin.ts";
 import type { PriceRow, ProviderStatus, Settings } from "../lib/aiAdmin.ts";
 
@@ -171,6 +171,40 @@ function Usage() {
 
 // ---- Storage ----
 
+function Backups() {
+  const runs = useBackupRuns();
+  const [now] = useState(() => Date.now());
+  const last = runs.data?.[0];
+  const lastGood = runs.data?.find((r) => r.ok);
+  const stale = !lastGood || now - Date.parse(lastGood.created_at) > 36 * 3_600_000;
+  return (
+    <Card title="Backups">
+      {runs.isLoading ? <Loading /> : !last ? (
+        <p className="small muted">No backup has run yet. The nightly backup is set up as described in docs/backups.md.</p>
+      ) : (
+        <div className="stack">
+          {last.ok ? null : <Alert tone="bad">The last backup failed{last.note ? `: ${last.note}` : "."}</Alert>}
+          {stale && lastGood ? <Alert tone="warn">No successful backup for more than a day and a half.</Alert> : null}
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>When</th><th>Result</th><th className="num">Database</th><th className="num">Files</th><th className="num">Tables checked</th></tr></thead>
+              <tbody>{runs.data!.map((r) => (
+                <tr key={r.id}>
+                  <td>{relativeTime(r.created_at)}<br /><span className="xs muted">{r.kind === "full" ? "all files" : "changed files"}</span></td>
+                  <td>{r.ok ? <Chip tone="good">Verified</Chip> : <Chip tone="bad">Failed</Chip>}{r.run_url ? <><br /><a className="xs" href={r.run_url} target="_blank" rel="noreferrer">Run log</a></> : null}</td>
+                  <td className="num">{bytes(r.db_bytes)}</td><td className="num">{r.files ?? "–"} · {bytes(r.file_bytes)}</td>
+                  <td className="num">{r.tables_checked ?? "–"}{r.mismatches ? ` (${r.mismatches} off)` : ""}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="xs muted">Encrypted before leaving the backup job; restoring needs the key you keep offline. Every backup is restored into a scratch database and every table's rows are counted.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function Storage() {
   const st = useStorageStats();
   if (st.isLoading) return <Loading />;
@@ -209,6 +243,7 @@ function Storage() {
           </div>
         ) : <p className="small muted">Appears once people upload photos or reports.</p>}
       </Card>
+      <Backups />
       <Card title="Largest tables">
         <div className="table-wrap">
           <table className="data-table">
