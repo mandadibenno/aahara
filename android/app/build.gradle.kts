@@ -43,7 +43,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (signingValue("storeFile", "ANDROID_KEYSTORE_PATH") != null) {
+            if (project.findProperty("ojas.debugSignRelease") == "true") {
+                // Launch tests only: a minified release build that installs on an emulator.
+                signingConfig = signingConfigs.getByName("debug")
+            } else if (signingValue("storeFile", "ANDROID_KEYSTORE_PATH") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
