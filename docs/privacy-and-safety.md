@@ -6,12 +6,14 @@
 |---|---|
 | Isolation between people | Row Level Security on every table. Default: a person reads only their own rows. Tested in `tests/db/rls.test.ts` |
 | Partner access | Only inside a household, only for categories the owner grants (`share_grants`), only after partner-sharing consent. Withdrawing consent deletes every grant immediately. Partners never get raw report files |
-| Encryption in transit | HTTPS everywhere (GitHub Pages, Supabase, Claude or Gemini API, Web Push) |
+| Encryption in transit | HTTPS everywhere (GitHub Pages, Supabase, OpenAI, Gemini or Claude API, Web Push) |
 | Encryption at rest | Supabase encrypts databases and storage at rest (AES-256). Android stores its device token with a Keystore-held AES-256-GCM key |
 | Private files | `medical-documents` and `food-photos` buckets are private; paths are `<user id>/...`; storage policies allow only the owner. Originals open through 2-minute signed URLs |
-| Secrets | AI provider API keys (Claude or Gemini), secret key, cron secret and VAPID private key live only in Supabase function secrets. CI refuses to build the web app with a secret key |
+| Secrets | AI provider API keys (OpenAI, Gemini, Claude), secret key, cron secret and VAPID private key live only in Supabase function secrets. CI refuses to build the web app with a secret key |
 | Connected services | WHOOP and Oura sign in with OAuth and PKCE; tokens are AES-256-GCM encrypted with `TOKEN_ENC_KEY` and stored in a table with no access policies (server only), never sent to the browser or included in exports. Disconnecting or deleting the account revokes access at the service. Details: [connectors.md](connectors.md) |
 | Sessions | Supabase Auth with PKCE, 1-hour access tokens, rotating refresh tokens, email verification, password recovery |
+| AI providers | Health information goes only to an AI provider an admin has approved for health data after checking its terms; a free tier that may use content to improve products can never be approved (enforced in the database). Fallback never moves health data to an unapproved provider. OpenAI requests use `store: false` and a hashed user id. See [ai-setup.md](ai-setup.md) |
+| AI actions | The assistant changes data only through validated tools scoped to the signed-in person, once per message (idempotency key), recorded in `ai_actions` and undoable; never medicines |
 | Consent | Append-only consent history for health data, AI processing, wearable sync, partner sharing and notifications. Every AI and sync path checks consent server-side |
 | Audit | Triggers record changes to documents, lab results, conditions, medicines, consents, sharing, household membership and devices (what and when, never the health values). Edge Functions log AI analyses, exports and device links |
 | Your rights | Export everything as JSON (Settings → Your data). Delete the account: storage files are removed and the auth user deletion cascades through every table |

@@ -10,7 +10,7 @@
 | Storage | Supabase Storage | Private buckets `medical-documents` and `food-photos`, one folder per user |
 | Edge Functions | Deno | AI calls, the background agent, wearable ingestion, device pairing, export and deletion |
 | Scheduler | Supabase Cron (pg_cron + pg_net) | Calls `agent-tick` every 5 minutes |
-| AI | Claude API (`claude-opus-5-5` by default) | Structured outputs for plans, reports, food estimates and summaries; streaming chat |
+| AI | OpenAI (GPT-6 Luna), Google Gemini and optionally Claude, behind one router | Structured outputs for plans, reports, food estimates and summaries; streaming chat with app actions. See [ai-setup.md](ai-setup.md) |
 | Android companion | Kotlin, Jetpack Compose, Health Connect 1.1.0, WorkManager | Reads Health Connect and uploads to `wearable-ingest` |
 
 ## The background agent
@@ -21,7 +21,7 @@ sequenceDiagram
   participant Tick as agent-tick
   participant DB as Postgres
   participant Worker as agent-worker
-  participant AI as Claude API
+  participant AI as AI provider (router)
   Cron->>Tick: POST + x-cron-secret
   Tick->>DB: enqueue_due_agent_tasks()  (idempotency keys)
   Tick->>DB: due reminders → evaluate context → push / skip
@@ -38,7 +38,8 @@ sequenceDiagram
 - **No duplicates:** each scheduled task has a unique `idempotency_key` (for example `daily_plan:h:<household>:<date>`), so a repeated tick inserts nothing new.
 - **Retries:** failures are retried after 5, 10 and 20 minutes. Permanent errors (no consent, budget used up, incomplete profile) are not retried. A task whose worker died is reclaimed after 15 minutes.
 - **Logs:** `agent_logs` records every run with duration and warnings, and `ai_usage` records tokens and cost per user and task.
-- **Cost control:** every AI call checks the person's monthly budget (`user_settings.ai_monthly_budget_usd`) first.
+- **Cost control:** every AI call checks the person's monthly budget (`user_settings.ai_monthly_budget_usd`) and the overall monthly budget (`ai_settings`) first.
+- **AI routing:** `_shared/core/airouter.ts` picks a provider per task from the admin's configuration (`ai_providers`, `ai_routes`, `ai_settings`), the latest benchmark and a circuit breaker. Health data only goes to providers approved for it; free tiers never. `_shared/llm.ts` speaks each API (OpenAI Responses, Gemini, Claude). `_shared/aitools.ts` is the only way the assistant changes data. Usage, latency, tokens and cost per attempt are in `ai_usage`; admins see them at `/admin/ai`.
 
 ## AI-generated vs calculated
 

@@ -35,17 +35,20 @@ export type AssistantEvent =
   | { type: "memories"; items: { kind: string; content: string }[] }
   | { type: "done"; conversation_id: string }
   | { type: "error"; message: string }
-  | { type: "status"; text: string };
+  | { type: "status"; text: string }
+  | { type: "source"; text: string }
+  | { type: "action"; id: string; tool: string; summary: string; undoable: boolean }
+  | { type: "alert"; text: string };
 
-/** Streams the assistant's reply (Server-Sent Events). */
-export async function streamAssistant(message: string, conversationId: string | null, onEvent: (e: AssistantEvent) => void, signal?: AbortSignal) {
+/** Streams the assistant's reply. requestId stays the same if the same message is sent again, so its actions happen once. */
+export async function streamAssistant(message: string, conversationId: string | null, onEvent: (e: AssistantEvent) => void, signal?: AbortSignal, requestId: string = crypto.randomUUID()) {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new ApiError("Please sign in again.");
   const res = await fetch(`${config.supabaseUrl}/functions/v1/assistant?forceFunctionRegion=${REGION}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, apikey: config.supabaseKey },
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    body: JSON.stringify({ message, conversation_id: conversationId, request_id: requestId }),
     signal,
   });
   if (!res.ok || !res.body) {
@@ -105,3 +108,6 @@ export async function downscaleImage(file: File, max = 1600): Promise<File> {
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
   return blob ? new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" }) : file;
 }
+
+/** Undoes something the assistant did (only rows it created, only your own). */
+export const undoAssistantAction = (actionId: string) => callFunction<{ undone: boolean; message: string }>("assistant", { action: "undo", action_id: actionId });

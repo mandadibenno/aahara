@@ -93,6 +93,7 @@ export async function readLabel(a: Admin, userId: string, photoPath: string): Pr
     admin: a,
     task: "food_label",
     timeoutMs: 20_000,
+    cacheHours: 24 * 30, // the same label photo reads the same
     billTo: [userId],
     system: LABEL_SYSTEM,
     content: [await photoBlock(a, userId, photoPath), { type: "text", text: "Read this nutrition label." }],
@@ -148,7 +149,8 @@ export async function estimateFood(a: Admin, userId: string, input: { text?: str
   const { data } = await structured({
     admin: a,
     task: input.photoPath ? "food_photo" : "food_text",
-    timeoutMs: 20_000, // someone is waiting; then the backup (if set) or a clear message
+    timeoutMs: 20_000, // someone is waiting; then the next provider or a clear message
+    cacheHours: input.photoPath ? undefined : 24 * 7, // the same description gives the same estimate
     billTo: [userId],
     system: FOOD_SYSTEM,
     content,

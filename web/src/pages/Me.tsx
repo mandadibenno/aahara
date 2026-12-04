@@ -1,10 +1,11 @@
 // You: profile, the people you care for, connected devices and voice, privacy and settings.
 import { Link } from "react-router";
-import { Bell, ChevronRight, Database, Download, HeartPulse, LogOut, Mic, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "../components/icons.tsx";
+import { Bell, ChevronRight, Database, Download, HeartPulse, LogOut, Mic, Settings, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "../components/icons.tsx";
 import type { LucideIcon } from "../components/icons.tsx";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { useProfile, useSyncStatus } from "../lib/hooks.ts";
 import { useVoiceLinked } from "../lib/voice.ts";
+import { useIsAdmin } from "../lib/aiAdmin.ts";
 import { initials, relativeTime } from "../lib/format.ts";
 import { supabase } from "../lib/supabase.ts";
 import { Button } from "../components/ui.tsx";
@@ -37,6 +38,7 @@ export function Me() {
   const voice = useVoiceLinked();
   const synced = sync.data?.last_sync_at;
   const alexaLinked = (voice.data?.length ?? 0) > 0;
+  const admin = useIsAdmin();
 
   return (
     <div className="stack stack-lg">
@@ -66,6 +68,12 @@ export function Me() {
         { to: "/me/settings#data", label: "Your data", sub: "Export everything, or delete your account", icon: Download, color: "var(--muted)" },
         { to: "/me/settings", label: "All settings", sub: "Appearance, AI usage and limits", icon: Database, color: "var(--muted)" },
       ]} />
+
+      {admin.data && (
+        <Group title="Administration" rows={[
+          { to: "/admin/ai", label: "AI administration", sub: "Usage, cost, providers, routing, budgets, benchmark", icon: Settings, color: "var(--gold)" },
+        ]} />
+      )}
 
       <Button variant="secondary" onClick={() => supabase.auth.signOut()}><LogOut size={16} aria-hidden /> Sign out</Button>
     </div>

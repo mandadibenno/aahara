@@ -83,6 +83,11 @@ import_map = "./functions/deno.json"
 verify_jwt = true
 import_map = "./functions/deno.json"
 
+# Admins only (checked in the function against app_admins).
+[functions.ai-admin]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
 # WHOOP and Oura redirect the browser here after sign-in; a single-use state identifies the person.
 [functions.connect-callback]
 verify_jwt = false

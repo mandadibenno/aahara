@@ -42,5 +42,9 @@ serve(async (req) => {
     for (const c of (due.data ?? []) as ConnectionRow[]) background(syncConnection(a, c, "scheduled"));
     out.connections = due.data?.length ?? 0;
   }
+
+  // AI spending alerts (each threshold once a month; admins get a notification).
+  const alerts = await a.rpc("ai_check_spend_alerts");
+  out.ai_alerts = alerts.error ? `error: ${alerts.error.message}` : alerts.data ?? 0;
   return json(req, out);
 });

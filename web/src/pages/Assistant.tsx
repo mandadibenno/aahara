@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Brain, History, Plus, Send, Square } from "../components/icons.tsx";
+import { AlertTriangle, Brain, CheckCircle2, History, Plus, Send, Square } from "../components/icons.tsx";
 import { useConsents, useConversations, useMessages, useProfile } from "../lib/hooks.ts";
-import { streamAssistant } from "../lib/api.ts";
+import { streamAssistant, undoAssistantAction } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { Alert, Button, Sheet } from "../components/ui.tsx";
 import { Orb, PageHeader } from "../components/brand.tsx";
@@ -17,6 +17,13 @@ const SUGGESTIONS: { group: string; items: string[] }[] = [
 ];
 
 interface Msg { role: "user" | "assistant"; content: string }
+interface Action { id: string; tool: string; summary: string; undoable: boolean; undone?: boolean }
+
+// Which cached screens an action changes, so they refresh after the reply.
+const AFFECTS: Record<string, string[]> = {
+  log_water: ["water", "today"], log_weight: ["weights", "today"], log_food: ["food_logs", "today"], log_vital: ["vitals"], log_workout: ["workout_logs", "exercise"],
+  add_to_grocery_list: ["grocery", "kitchen"], mark_at_home: ["grocery", "kitchen", "pantry"], create_reminder: ["reminders"], create_meal_plan: ["plans", "plan", "grocery"], remember: ["memories"],
+};
 
 export function Assistant() {
   const qc = useQueryClient();
@@ -32,6 +39,8 @@ export function Assistant() {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remembered, setRemembered] = useState<string[]>([]);
+  const [actions, setActions] = useState<Action[]>([]);
+  const [alerts, setAlerts] = useState<string[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -48,12 +57,15 @@ export function Assistant() {
     setInput("");
     setError(null);
     setRemembered([]);
+    setActions([]);
+    setAlerts([]);
     setStatus(null);
     setLocal((l) => [...l, { role: "user", content: msg }, { role: "assistant", content: "" }]);
     setStreaming(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     let newId: string | null = null;
+    const tools = new Set<string>();
     try {
       await streamAssistant(msg, conversationId, (e) => {
         if (e.type === "text") setLocal((l) => { const c = [...l]; c[c.length - 1] = { role: "assistant", content: c[c.length - 1].content + e.text }; return c; });
@@ -61,6 +73,11 @@ export function Assistant() {
         else if (e.type === "done") newId = e.conversation_id;
         else if (e.type === "error") setError(e.message);
         else if (e.type === "status") setStatus(e.text);
+        else if (e.type === "action") {
+          tools.add(e.tool);
+          setActions((a) => [...a, { id: e.id, tool: e.tool, summary: e.summary, undoable: e.undoable }]);
+        }
+        else if (e.type === "alert") setAlerts((a) => [...a, e.text]);
       }, ctrl.signal);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -75,6 +92,18 @@ export function Assistant() {
         void qc.invalidateQueries({ queryKey: ["conversations"] });
         void qc.invalidateQueries({ queryKey: ["memories"] });
       }
+      for (const k of new Set([...tools].flatMap((t) => AFFECTS[t] ?? []))) void qc.invalidateQueries({ queryKey: [k] });
+    }
+  }
+
+  async function undo(a: Action) {
+    try {
+      const r = await undoAssistantAction(a.id);
+      if (r.undone) setActions((l) => l.map((x) => (x.id === a.id ? { ...x, undone: true } : x)));
+      else setError(r.message);
+      for (const k of AFFECTS[a.tool] ?? []) void qc.invalidateQueries({ queryKey: [k] });
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -137,6 +166,19 @@ export function Assistant() {
             </div>
           ) : (
             <div key={i} className="bubble user">{m.content}</div>
+          ))}
+        </div>
+      )}
+      {alerts.map((t, i) => <Alert key={i} tone="bad" title="Please act on this reading"><span className="row nowrap" style={{ alignItems: "flex-start" }}><AlertTriangle size={16} aria-hidden /> {t}</span></Alert>)}
+      {actions.length > 0 && (
+        <div className="stack" style={{ ["--gap" as string]: "6px" }} aria-label="What Ojas did">
+          {actions.map((a) => (
+            <div key={a.id} className={`action-card${a.undone ? " undone" : ""}`}>
+              <CheckCircle2 size={16} aria-hidden />
+              <span className="grow">{a.summary}</span>
+              {a.undoable && !a.undone && <Button size="sm" variant="ghost" onClick={() => undo(a)}>Undo</Button>}
+              {a.undone && <span className="xs muted">Undone</span>}
+            </div>
           ))}
         </div>
       )}

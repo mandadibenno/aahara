@@ -111,6 +111,21 @@ const store: Record<string, Record<string, unknown>[]> = {
   medications: [{ id: "med1", user_id: ME, name: "Thyronorm", dose: "50 mcg", frequency: "Before breakfast", times: ["07:00:00"], instructions: null, active: true, provenance: "self_reported", start_date: d(-378), end_date: null, source_document_id: null, created_at: iso(d(-20)) }],
   ai_memories: [{ id: "m1", user_id: ME, kind: "preference", content: "Prefers ragi dosa to oats for breakfast.", source: "assistant", created_at: iso(d(-5)), active: true }],
   ai_usage: [],
+  app_admins: [{ user_id: ME }],
+  ai_routes: ["assistant", "daily_plan", "daily_summary", "weekly_report", "context_summary", "records_search", "analyze_document", "food_photo", "food_text", "food_label", "pantry_photo", "pantry_voice", "grocery_alternatives"]
+    .map((task) => ({ task, primary_provider: null, fallback_providers: [], allow_fallback: true, effort: null, enabled: true })),
+  ai_prices: [
+    { model: "gpt-6-luna", provider: "openai", effective_from: "2026-01-01", input_per_m: 0.1, cached_input_per_m: 0.01, cache_write_per_m: 0.125, output_per_m: 0.5, source: null },
+    { model: "gemini-3.8-flash", provider: "gemini", effective_from: "2026-01-01", input_per_m: 0.75, cached_input_per_m: 0.075, cache_write_per_m: 0, output_per_m: 3.75, source: null },
+    { model: "gemini-3.8-flash", provider: "gemini", effective_from: "2027-01-01", input_per_m: 1.5, cached_input_per_m: 0.15, cache_write_per_m: 0, output_per_m: 7.5, source: null },
+  ],
+  ai_alerts: [],
+  ai_benchmark_results: [
+    ...[["labs_text", "analyze_document"], ["labs_pdf", "analyze_document"], ["meal_plan", "daily_plan"], ["tool_multi", "assistant"], ["telugu", "assistant"]].flatMap(([case_id, task], i) => [
+      { id: `bo${i}`, run_id: "run1", case_id, task, provider: "openai", model: "gpt-6-luna", ok: i !== 1, score: i === 1 ? 0.8 : 1, latency_ms: 1400 + i * 300, first_token_ms: case_id === "telugu" ? 620 : null, input_tokens: 900, output_tokens: 400, reasoning_tokens: 120, cost_usd: 0.0003, error: null, details: { notes: i === 1 ? ["vitamin_d missing", "vitamin_b12 missing"] : [] } },
+      { id: `bg${i}`, run_id: "run1", case_id, task, provider: "gemini", model: "gemini-3.8-flash", ok: true, score: 1, latency_ms: 2100 + i * 250, first_token_ms: case_id === "telugu" ? 980 : null, input_tokens: 950, output_tokens: 420, reasoning_tokens: 300, cost_usd: 0.0034, error: null, details: { notes: [] } },
+    ]),
+  ],
   ai_conversations: [],
   ai_messages: [],
   device_links: [{ id: "dev1", user_id: ME, label: "Galaxy S24", created_at: iso(d(-40)), last_seen_at: iso(today, "07:45"), revoked_at: null, app_version: "0.2.0" }],
@@ -176,12 +191,51 @@ const store: Record<string, Record<string, unknown>[]> = {
   encouragements: [{ id: "en1", household_id: HOUSE, from_user: PARTNER, to_user: ME, emoji: "🚶", message: "Walk with me this evening?", read_at: null, created_at: iso(today, "09:10") }],
 };
 
+const prov = (provider: string, label: string, model: string, fast: string, tier: string, health: boolean, configured: boolean) =>
+  ({ provider, label, enabled: true, model, fast_model: fast, billing_tier: tier, allow_health_data: health, configured, defaults: { model, fast } });
+const AI_STATUS = {
+  providers: [prov("openai", "OpenAI", "gpt-6-luna", "gpt-6-luna", "paid", false, true), prov("gemini", "Google Gemini", "gemini-3.8-flash", "gemini-3.5-flash-lite", "free", false, true), prov("anthropic", "Anthropic Claude", "claude-opus-5-5", "claude-haiku-5-5", "paid", false, false)],
+  settings: { data_mode: "real", auto_route: true, monthly_budget_usd: 50, default_user_budget_usd: 15, hard_stop: true },
+  tasks: [
+    { task: "assistant", label: "Assistant chat and actions", sensitive: true, critical: false, effort: "low", candidates: [], blocked: [{ provider: "openai", reason: "privacy" }, { provider: "gemini", reason: "privacy" }, { provider: "anthropic", reason: "no_key" }] },
+    { task: "food_photo", label: "Food photo estimate", sensitive: false, critical: false, effort: "low", candidates: [{ provider: "gemini", model: "gemini-3.8-flash", why: "default for this kind of task" }, { provider: "openai", model: "gpt-6-luna", why: "fallback (default for this kind of task)" }], blocked: [{ provider: "anthropic", reason: "no_key" }] },
+    { task: "analyze_document", label: "Medical report extraction", sensitive: true, critical: true, effort: "medium", candidates: [], blocked: [{ provider: "gemini", reason: "privacy" }, { provider: "openai", reason: "privacy" }, { provider: "anthropic", reason: "no_key" }] },
+  ],
+  bench: [
+    { task: "analyze_document", provider: "gemini", score: 1, ok_rate: 1, latency_ms: 2350, cost_usd: 0.0034, n: 2 },
+    { task: "analyze_document", provider: "openai", score: 0.9, ok_rate: 0.5, latency_ms: 1550, cost_usd: 0.0003, n: 2 },
+    { task: "assistant", provider: "openai", score: 1, ok_rate: 1, latency_ms: 2600, cost_usd: 0.0003, n: 2 },
+    { task: "assistant", provider: "gemini", score: 1, ok_rate: 1, latency_ms: 3100, cost_usd: 0.0034, n: 2 },
+  ],
+  runs: [{ id: "run1", status: "done", started_at: iso(d(-1), "10:00"), finished_at: iso(d(-1), "10:02"), note: "11 cases" }],
+  cases: [{ id: "labs_text", task: "analyze_document", label: "Lab report extraction (text)" }, { id: "labs_pdf", task: "analyze_document", label: "Lab report extraction (PDF)" }, { id: "meal_plan", task: "daily_plan", label: "Meal plan within constraints" }, { id: "tool_multi", task: "assistant", label: "Function calling: two actions" }, { id: "telugu", task: "assistant", label: "Answer in Telugu" }],
+};
+
 const RPC: Record<string, unknown> = {
   my_household: [
     { household_id: HOUSE, household_name: "Our home", shared_planning: true, member_id: ME, display_name: "Asha Rao", role: "owner", is_me: true, shared_with_me: ["summary"], shared_by_me: ["summary"] },
     { household_id: HOUSE, household_name: "Our home", shared_planning: true, member_id: PARTNER, display_name: "Ravi Rao", role: "member", is_me: false, shared_with_me: ["summary", "activity"], shared_by_me: ["summary"] },
   ],
   ai_spend_this_month: 0,
+  // Design preview only: fictional numbers for the admin AI page.
+  admin_ai_stats: {
+    totals: { requests: 412, ok: 401, failed: 7, refused: 1, cached: 3, fallbacks: 5, cost: 0.41, list_cost: 0.63, input_tokens: 820000, output_tokens: 190000, reasoning_tokens: 52000, cached_tokens: 310000, avg_latency_ms: 2300, avg_first_token_ms: 780, users: 2 },
+    by_model: [
+      { provider: "openai", model: "gpt-6-luna", requests: 351, failed: 4, cost: 0.41, list_cost: 0.41, input_tokens: 700000, output_tokens: 150000, reasoning_tokens: 40000, images: 0, documents: 0, avg_latency_ms: 1900, avg_first_token_ms: 700 },
+      { provider: "gemini", model: "gemini-3.8-flash", requests: 61, failed: 3, cost: 0, list_cost: 0.22, input_tokens: 120000, output_tokens: 40000, reasoning_tokens: 12000, images: 38, documents: 2, avg_latency_ms: 4600, avg_first_token_ms: null },
+    ],
+    by_task: [
+      { task: "assistant", requests: 290, failed: 3, fallbacks: 4, cost: 0.31, list_cost: 0.31, avg_latency_ms: 1800, providers: "openai" },
+      { task: "food_photo", requests: 38, failed: 2, fallbacks: 1, cost: 0, list_cost: 0.15, avg_latency_ms: 4200, providers: "gemini" },
+      { task: "daily_plan", requests: 14, failed: 0, fallbacks: 0, cost: 0.06, list_cost: 0.06, avg_latency_ms: 21000, providers: "openai" },
+    ],
+    by_day: [],
+    by_user: [
+      { user_id: ME, name: "Asha Rao", requests: 260, cost: 0.27, list_cost: 0.4, active_days: 7 },
+      { user_id: PARTNER, name: "Ravi Rao", requests: 152, cost: 0.14, list_cost: 0.23, active_days: 6 },
+    ],
+    month_to_date: { cost: 0.52, list_cost: 0.81 },
+  },
   place_time: [
     { place_id: "pl-office", name: "Office", kind: "office", visits: 1, minutes: 503 },
     { place_id: "pl-gym", name: "Cult gym", kind: "gym", visits: 1, minutes: 65 },
@@ -302,6 +356,9 @@ export const supabase = {
   functions: {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
+      if (name === "ai-admin" && opts?.body?.action === "status") return { data: AI_STATUS, error: null };
+      if (name === "ai-admin" && opts?.body?.action === "test") return { data: { results: [{ provider: "openai", model: "gpt-6-luna", ok: true, ms: 640, error: null }, { provider: "gemini", model: "gemini-3.5-flash-lite", ok: true, ms: 910, error: null }], missing_keys: ["anthropic"] }, error: null };
+      if (name === "assistant" && opts?.body?.action === "undo") return { data: { undone: true, message: "Undone." }, error: null };
       if (name === "connect" && opts?.body?.action === "providers") return { data: { providers: [
         { id: "whoop", name: "WHOOP", provides: ["Recovery, resting heart rate and HRV", "Sleep with stages", "Workouts and day strain"] },
         { id: "oura", name: "Oura", provides: ["Sleep with stages, resting heart rate and HRV", "Readiness and sleep scores", "Steps, calories, workouts and blood oxygen"] },

@@ -5,7 +5,7 @@
 | Project | `ojas-staging`, ref `matqqfivsgqjekdlfkjh`, Mumbai (ap-south-1), organisation Benno |
 | URL | https://matqqfivsgqjekdlfkjh.supabase.co |
 | Database | All migrations applied (63 tables, RLS on every table, 154 reference foods, 2 private buckets, 4 cron jobs) |
-| Functions | account, agent-tick, agent-worker, alexa, analyze-report, assistant, context, device-link, estimate-food, food-lookup, generate-plan, kitchen, records-search, targets, wearable-ingest |
+| Functions | account, agent-tick, agent-worker, ai-admin, alexa, analyze-report, assistant, connect, connect-callback, context, device-link, estimate-food, food-lookup, generate-plan, kitchen, records-search, targets, wearable-ingest |
 | Web app | `npm run dev:staging -w web` → http://localhost:5175 (reads `web/.env.staging.local`, which is not committed) |
 
 Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects and are not touched by anything here. The Supabase CLI in this folder is linked to **staging**; production commands must name `--remote=wknasvbjrsjtaqfonytn` explicitly.
@@ -14,7 +14,7 @@ Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects
 
 ```bash
 npx -y supabase@3.4.0 db push --remote=matqqfivsgqjekdlfkjh --yes
-npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant connect connect-callback context device-link estimate-food food-lookup generate-plan kitchen records-search targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
+npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker ai-admin alexa analyze-report assistant connect connect-callback context device-link estimate-food food-lookup generate-plan kitchen records-search targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
 ```
 
 ## Secrets you set yourself
@@ -23,9 +23,9 @@ Dashboard → ojas-staging → Edge Functions → Secrets. Never commit these or
 
 | Name | Needed for | Value |
 |---|---|---|
-| `AI_PROVIDER` | All AI | `anthropic` (default) or `gemini` |
-| `ANTHROPIC_API_KEY` | Claude (and the benchmark) | From console.anthropic.com |
-| `GEMINI_API_KEY` | Gemini (and the benchmark) | A **paid-tier** key (free-tier terms are not acceptable for medical data) |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI GPT-6 Luna | Key from platform.openai.com; model `gpt-6-luna` ([ai-setup.md](ai-setup.md)) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini | Key from aistudio.google.com/apikey; model `gemini-3.8-flash`. On the free tier it only receives non-health features |
+| `ANTHROPIC_API_KEY` | Optional: Claude | From console.anthropic.com |
 | `CRON_SECRET` | Background agent, reminders | A new random value for staging: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `VAPID_KEYS` | Push notifications | Run `node_modules/deno/deno.exe run scripts/gen-vapid.ts`; paste the private JSON here |
 | `VAPID_CONTACT` | Push notifications | `mailto:` followed by your email |

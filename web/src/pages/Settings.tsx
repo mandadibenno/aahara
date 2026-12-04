@@ -15,7 +15,7 @@ import { PageHeader } from "../components/brand.tsx";
 
 const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "health_data", label: "Store my health information", help: "Required for the app to work. Turning it off stops new data being stored; delete your account to remove existing data." },
-  { kind: "ai_processing", label: "Let AI analyse my data", help: "Meal plans, food photos, report explanations, summaries and the assistant. Requests go to Google's Gemini API (free tier) over an encrypted connection. On the free tier Google may use this data to improve its products and human reviewers may read it." },
+  { kind: "ai_processing", label: "Let AI analyse my data", help: "Meal plans, food photos, report explanations, summaries and the assistant. Each request goes over an encrypted connection to OpenAI or Google Gemini. Your health details (profile, conditions, reports, logs) only go to a service approved for health data. Food descriptions and photos of food, labels and your kitchen may go to Gemini's free tier, where Google may use them to improve its products and human reviewers may see them." },
   { kind: "wearable_sync", label: "Sync wearable data", help: "Lets the Android companion upload Health Connect data." },
   { kind: "partner_sharing", label: "Share with my partner", help: "Required before sharing any category. Turning it off stops all sharing immediately." },
   { kind: "notifications", label: "Notifications", help: "Reminders and agent updates." },

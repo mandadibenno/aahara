@@ -1,4 +1,4 @@
-// Google Gemini API provider (REST, no SDK). Used when AI_PROVIDER=gemini.
+// Google Gemini API provider (REST, no SDK). The router (core/airouter.ts) decides when it is used.
 // The key lives only in the GEMINI_API_KEY function secret.
 //
 // Free-tier quotas are per model, so calls walk a list of models: if one is
@@ -10,14 +10,14 @@ const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 /** GEMINI_MODEL may be a comma-separated list, tried in order. */
 export function geminiModels(): string[] {
-  const list = (Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview,gemini-flash-latest,gemini-3.1-flash-lite,gemini-flash-lite-latest")
+  const list = (Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-flash-latest")
     .split(",").map((s) => s.trim()).filter(Boolean);
   return [...new Set(list)];
 }
 
 /** Light models for quick image checks; they stay available when the big ones are overloaded. */
 export function geminiFastModels(): string[] {
-  const list = (Deno.env.get("GEMINI_FAST_MODEL") || "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-flash-latest")
+  const list = (Deno.env.get("GEMINI_FAST_MODEL") || "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3.1-flash-lite")
     .split(",").map((s) => s.trim()).filter(Boolean);
   return [...new Set(list)];
 }
