@@ -14,7 +14,7 @@ Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects
 
 ```bash
 npx -y supabase@3.4.0 db push --remote=matqqfivsgqjekdlfkjh --yes
-npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant context device-link estimate-food food-lookup generate-plan kitchen records-search targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
+npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant connect connect-callback context device-link estimate-food food-lookup generate-plan kitchen records-search targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
 ```
 
 ## Secrets you set yourself
@@ -30,6 +30,9 @@ Dashboard → ojas-staging → Edge Functions → Secrets. Never commit these or
 | `VAPID_KEYS` | Push notifications | Run `node_modules/deno/deno.exe run scripts/gen-vapid.ts`; paste the private JSON here |
 | `VAPID_CONTACT` | Push notifications | `mailto:` followed by your email |
 | `APP_ORIGINS` | Browser access | `http://localhost:5175` (any localhost port is always allowed) |
+| `TOKEN_ENC_KEY` | WHOOP and Oura connections | 32 random bytes, base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Keep it; changing it means everyone reconnects |
+| `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Optional: WHOOP | From your app at developer.whoop.com ([connectors.md](connectors.md)) |
+| `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | Optional: Oura | From your application at cloud.ouraring.com ([connectors.md](connectors.md)) |
 | `ALEXA_SKILL_ID` | Optional | Only if you create a separate staging Alexa skill |
 | `AI_EFFORT_PLAN` | Optional | `low` on the free plan (150-second function limit) |
 

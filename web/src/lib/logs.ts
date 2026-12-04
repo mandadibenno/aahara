@@ -1,4 +1,6 @@
 // Daily logs: home readings (vitals) and the private journal, shown as one timeline.
+import { SOURCE_LABEL } from "@core/wearables.ts";
+import type { SourceId } from "@core/wearables.ts";
 import { assessReading, cToF, fToC, mgToMmol, mmolToMg, VITAL_META, type Assessment, type VitalKind } from "@core/vitals.ts";
 
 export type JournalKind = "symptom" | "mood" | "digestion" | "cycle" | "note";
@@ -94,7 +96,7 @@ export function journalText(j: JournalEntry): string {
 
 /** Where an entry came from, shown on every row. */
 export function sourceLabel(e: LogEntry): string {
-  if (e.row.provenance === "wearable") return e.row.source && e.row.source !== "app" ? e.row.source : "Device";
+  if (e.row.provenance === "wearable") return e.row.source && e.row.source !== "app" ? SOURCE_LABEL[e.row.source as SourceId] ?? e.row.source : "Device";
   return "You entered";
 }
 

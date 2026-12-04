@@ -2,6 +2,8 @@
 import { HttpError, json, readJson, serve } from "../_shared/http.ts";
 import { audit, requireUser } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
+import { revokeAtProvider } from "../_shared/connectors.ts";
+import { isProvider, PROVIDERS } from "../_shared/core/connectors.ts";
 
 const OWNED: [table: string, column: string][] = [
   ["profiles", "id"], ["user_settings", "user_id"], ["consents", "user_id"], ["goals", "user_id"],
@@ -16,6 +18,7 @@ const OWNED: [table: string, column: string][] = [
   ["couple_challenge_entries", "user_id"], ["encouragements", "from_user"],
   ["vitals", "user_id"], ["journal_entries", "user_id"],
   ["fitness_profiles", "user_id"], ["workout_plans", "user_id"], ["workout_logs", "user_id"],
+  ["connections", "user_id"], ["sync_runs", "user_id"],
 ];
 
 async function allRows(a: Admin, table: string, column: string, userId: string) {
@@ -81,6 +84,9 @@ serve(async (req) => {
       }
     }
     for (const t of ["pantry_items", "grocery_items", "kitchen_events", "kitchen_settings"]) await a.from(t).delete().in("scope_id", kitchens);
+    // Tell connected services (WHOOP, Oura) to forget Ojas's access too; best effort.
+    const { data: conns } = await a.from("connections").select("id, provider").eq("user_id", user.id);
+    for (const c of conns ?? []) if (isProvider(c.provider)) await revokeAtProvider(a, c.id, PROVIDERS[c.provider]);
     // Deleting the auth user cascades to every table above.
     const { error } = await a.auth.admin.deleteUser(user.id);
     if (error) throw new HttpError(500, "Could not delete the account. Please try again.");

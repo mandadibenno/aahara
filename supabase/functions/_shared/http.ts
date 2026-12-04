@@ -11,6 +11,11 @@ const ALLOWED_ORIGINS = (Deno.env.get("APP_ORIGINS") ?? "")
   .map((s) => s.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
+/** Whether a browser origin belongs to the app (APP_ORIGINS, or a local dev server). */
+export function isAppOrigin(origin: string): boolean {
+  return ALLOWED_ORIGINS.includes(origin.replace(/\/$/, "")) || /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+}
+
 export function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") ?? "";
   let allow = "*";

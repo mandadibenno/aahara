@@ -1,34 +1,44 @@
-// Wearable metrics: what Health Connect can provide, validation of the data
-// the Android companion sends, and duplicate detection when several apps
-// (Samsung Health, Fitbit, Pixel Watch) write overlapping records.
+// Wearable metrics: what each source can provide, validation of incoming data
+// (the Android companion, and direct connections such as WHOOP and Oura), and
+// duplicate detection when several apps write overlapping records.
+
+/** Where a reading came from. Health Connect is the Android phone; the rest are direct connections. */
+export type SourceId = "health_connect" | "whoop" | "oura" | "healthkit";
+export const SOURCE_LABEL: Record<SourceId, string> = { health_connect: "Health Connect", whoop: "WHOOP", oura: "Oura", healthkit: "Apple Health" };
 
 export interface MetricInfo {
   key: string;
   label: string;
   unit: string;
   healthConnect: string | null; // record type, null = not available through Health Connect
+  /** Direct connections that provide this metric. */
+  providers?: SourceId[];
   min: number;
   max: number;
   note?: string;
 }
 
 export const DAILY_METRICS: MetricInfo[] = [
-  { key: "steps", label: "Steps", unit: "steps", healthConnect: "StepsRecord", min: 0, max: 100_000 },
-  { key: "distance_m", label: "Distance", unit: "m", healthConnect: "DistanceRecord", min: 0, max: 150_000 },
-  { key: "active_kcal", label: "Active calories", unit: "kcal", healthConnect: "ActiveCaloriesBurnedRecord", min: 0, max: 8_000, note: "Wearable estimate" },
-  { key: "total_kcal", label: "Total calories burned", unit: "kcal", healthConnect: "TotalCaloriesBurnedRecord", min: 0, max: 12_000, note: "Wearable estimate" },
-  { key: "resting_hr", label: "Resting heart rate", unit: "bpm", healthConnect: "RestingHeartRateRecord", min: 25, max: 150 },
-  { key: "hr_avg", label: "Average heart rate", unit: "bpm", healthConnect: "HeartRateRecord", min: 25, max: 220 },
+  { key: "steps", label: "Steps", unit: "steps", healthConnect: "StepsRecord", providers: ["oura", "healthkit"], min: 0, max: 100_000 },
+  { key: "distance_m", label: "Distance", unit: "m", healthConnect: "DistanceRecord", providers: ["healthkit"], min: 0, max: 150_000 },
+  { key: "active_kcal", label: "Active calories", unit: "kcal", healthConnect: "ActiveCaloriesBurnedRecord", providers: ["oura", "healthkit"], min: 0, max: 8_000, note: "Wearable estimate" },
+  { key: "total_kcal", label: "Total calories burned", unit: "kcal", healthConnect: "TotalCaloriesBurnedRecord", providers: ["oura", "whoop"], min: 0, max: 12_000, note: "Wearable estimate" },
+  { key: "resting_hr", label: "Resting heart rate", unit: "bpm", healthConnect: "RestingHeartRateRecord", providers: ["whoop", "oura", "healthkit"], min: 25, max: 150 },
+  { key: "hr_avg", label: "Average heart rate", unit: "bpm", healthConnect: "HeartRateRecord", providers: ["whoop"], min: 25, max: 220 },
   { key: "hr_min", label: "Lowest heart rate", unit: "bpm", healthConnect: "HeartRateRecord", min: 25, max: 220 },
-  { key: "hr_max", label: "Highest heart rate", unit: "bpm", healthConnect: "HeartRateRecord", min: 25, max: 230 },
-  { key: "hrv_rmssd_ms", label: "Heart rate variability (RMSSD)", unit: "ms", healthConnect: "HeartRateVariabilityRmssdRecord", min: 1, max: 300 },
-  { key: "spo2_avg", label: "Blood oxygen", unit: "%", healthConnect: "OxygenSaturationRecord", min: 70, max: 100 },
-  { key: "respiratory_rate", label: "Respiratory rate", unit: "breaths/min", healthConnect: "RespiratoryRateRecord", min: 4, max: 60 },
-  { key: "sleep_minutes", label: "Sleep", unit: "min", healthConnect: "SleepSessionRecord", min: 0, max: 1_080 },
+  { key: "hr_max", label: "Highest heart rate", unit: "bpm", healthConnect: "HeartRateRecord", providers: ["whoop"], min: 25, max: 230 },
+  { key: "hrv_rmssd_ms", label: "Heart rate variability (RMSSD)", unit: "ms", healthConnect: "HeartRateVariabilityRmssdRecord", providers: ["whoop", "oura"], min: 1, max: 300 },
+  { key: "spo2_avg", label: "Blood oxygen", unit: "%", healthConnect: "OxygenSaturationRecord", providers: ["whoop", "oura", "healthkit"], min: 70, max: 100 },
+  { key: "respiratory_rate", label: "Respiratory rate", unit: "breaths/min", healthConnect: "RespiratoryRateRecord", providers: ["whoop", "oura", "healthkit"], min: 4, max: 60 },
+  { key: "sleep_minutes", label: "Sleep", unit: "min", healthConnect: "SleepSessionRecord", providers: ["whoop", "oura", "healthkit"], min: 0, max: 1_080 },
   { key: "exercise_minutes", label: "Exercise", unit: "min", healthConnect: "ExerciseSessionRecord", min: 0, max: 1_440 },
-  { key: "floors", label: "Floors climbed", unit: "floors", healthConnect: "FloorsClimbedRecord", min: 0, max: 500 },
-  { key: "bmr_kcal", label: "Basal metabolic rate", unit: "kcal", healthConnect: "BasalMetabolicRateRecord", min: 800, max: 4_000, note: "Device estimate" },
-  { key: "vo2max", label: "VO₂ max", unit: "ml/kg/min", healthConnect: "Vo2MaxRecord", min: 10, max: 90, note: "Only if your device writes it" },
+  { key: "floors", label: "Floors climbed", unit: "floors", healthConnect: "FloorsClimbedRecord", providers: ["healthkit"], min: 0, max: 500 },
+  { key: "bmr_kcal", label: "Basal metabolic rate", unit: "kcal", healthConnect: "BasalMetabolicRateRecord", providers: ["healthkit"], min: 800, max: 4_000, note: "Device estimate" },
+  { key: "vo2max", label: "VO₂ max", unit: "ml/kg/min", healthConnect: "Vo2MaxRecord", providers: ["healthkit"], min: 10, max: 90, note: "Only if your device writes it" },
+  { key: "recovery_score", label: "WHOOP recovery", unit: "%", healthConnect: null, providers: ["whoop"], min: 0, max: 100, note: "WHOOP's own score" },
+  { key: "day_strain", label: "WHOOP day strain", unit: "0-21", healthConnect: null, providers: ["whoop"], min: 0, max: 21, note: "WHOOP's own score" },
+  { key: "readiness_score", label: "Oura readiness", unit: "score", healthConnect: null, providers: ["oura"], min: 0, max: 100, note: "Oura's own score" },
+  { key: "sleep_score", label: "Oura sleep score", unit: "score", healthConnect: null, providers: ["oura"], min: 0, max: 100, note: "Oura's own score" },
   {
     key: "stress",
     label: "Stress",
@@ -41,6 +51,11 @@ export const DAILY_METRICS: MetricInfo[] = [
 ];
 
 export const METRIC_BY_KEY = new Map(DAILY_METRICS.map((m) => [m.key, m]));
+
+/** Whether a source may send this metric. */
+export function metricAllowed(m: MetricInfo, source: SourceId): boolean {
+  return source === "health_connect" ? m.healthConnect != null : (m.providers ?? []).includes(source);
+}
 
 export interface IngestDaily {
   date: string;
@@ -76,6 +91,17 @@ export interface IngestMeasurement {
   source_app?: string;
 }
 
+/** A single home reading from a device: blood pressure (mmHg), glucose (mg/dL) or body temperature (°C). */
+export interface IngestVital {
+  external_id: string;
+  kind: "bp" | "glucose" | "temperature";
+  measured_at: string;
+  value: number;
+  value2?: number | null;
+  context?: "fasting" | "before_meal" | "after_meal" | "random" | null;
+  source_app?: string;
+}
+
 export interface IngestPayload {
   timezone: string;
   daily: IngestDaily[];
@@ -83,6 +109,7 @@ export interface IngestPayload {
   exercise: IngestExercise[];
   weights: IngestMeasurement[];
   body_fat: IngestMeasurement[];
+  vitals: IngestVital[];
   availability: { granted: string[]; denied: string[] };
   app_version?: string;
 }
@@ -91,22 +118,33 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isIso = (s: unknown) => typeof s === "string" && !Number.isNaN(Date.parse(s));
 const str = (s: unknown, max = 200) => typeof s === "string" && s.length > 0 && s.length <= max;
 
-export function validateIngest(raw: unknown): { ok: true; data: IngestPayload; dropped: string[] } | { ok: false; errors: string[] } {
+/** Same plausible ranges as the vitals table. */
+export function vitalPlausible(v: Pick<IngestVital, "kind" | "value" | "value2">): boolean {
+  const n = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  if (!n(v.value)) return false;
+  if (v.kind === "bp") return n(v.value2) && v.value >= 60 && v.value <= 280 && v.value2! >= 30 && v.value2! <= 180 && v.value > v.value2!;
+  if (v.value2 != null) return false;
+  if (v.kind === "glucose") return v.value >= 20 && v.value <= 700;
+  if (v.kind === "temperature") return v.value >= 34 && v.value <= 43;
+  return false;
+}
+
+export function validateIngest(raw: unknown, source: SourceId = "health_connect"): { ok: true; data: IngestPayload; dropped: string[] } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const dropped: string[] = [];
   if (!raw || typeof raw !== "object") return { ok: false, errors: ["Body must be a JSON object."] };
   const r = raw as Record<string, unknown>;
   if (!str(r.timezone, 64)) errors.push("timezone is required.");
   const arr = (k: string) => (Array.isArray(r[k]) ? (r[k] as unknown[]) : []);
-  if (arr("daily").length > 2000 || arr("sleep").length > 500 || arr("exercise").length > 500) {
-    errors.push("Too many records in one sync; send at most 2000 daily values and 500 sessions.");
+  if (arr("daily").length > 2000 || arr("sleep").length > 500 || arr("exercise").length > 500 || arr("vitals").length > 2000) {
+    errors.push("Too many records in one sync; send at most 2000 daily values, 2000 readings and 500 sessions.");
   }
   if (errors.length) return { ok: false, errors };
 
   const daily: IngestDaily[] = [];
   for (const d of arr("daily") as IngestDaily[]) {
     const m = METRIC_BY_KEY.get(d?.metric);
-    if (!m || !m.healthConnect || !DATE.test(String(d?.date)) || typeof d.value !== "number" || !Number.isFinite(d.value)) {
+    if (!m || !metricAllowed(m, source) || !DATE.test(String(d?.date)) || typeof d.value !== "number" || !Number.isFinite(d.value)) {
       dropped.push(`daily:${d?.metric}:${d?.date}`);
       continue;
     }
@@ -133,6 +171,18 @@ export function validateIngest(raw: unknown): { ok: true; data: IngestPayload; d
       if (!ok) dropped.push(`${key}:${w?.external_id}`);
       return ok;
     });
+  const round1 = (x: number) => Math.round(x * 10) / 10;
+  const vitals = (arr("vitals") as IngestVital[]).filter((v) => {
+    const ok = str(v?.external_id) && ["bp", "glucose", "temperature"].includes(v.kind) && isIso(v.measured_at) &&
+      Date.parse(v.measured_at) <= Date.now() + 3600_000 && vitalPlausible(v) &&
+      (v.context == null || (v.kind === "glucose" && ["fasting", "before_meal", "after_meal", "random"].includes(v.context)));
+    if (!ok) dropped.push(`vitals:${v?.kind}:${v?.external_id}`);
+    return ok;
+  }).map((v) => ({
+    external_id: v.external_id, kind: v.kind, measured_at: v.measured_at, value: round1(v.value),
+    value2: v.kind === "bp" ? round1(v.value2!) : null, context: v.kind === "glucose" ? v.context ?? null : null,
+    source_app: str(v.source_app) ? v.source_app : undefined,
+  }));
   const av = (r.availability ?? {}) as { granted?: unknown; denied?: unknown };
   return {
     ok: true,
@@ -144,6 +194,7 @@ export function validateIngest(raw: unknown): { ok: true; data: IngestPayload; d
       exercise,
       weights: measurement("weights", 20, 350),
       body_fat: measurement("body_fat", 3, 70),
+      vitals,
       availability: {
         granted: Array.isArray(av.granted) ? av.granted.filter((s) => str(s, 80)).slice(0, 50) as string[] : [],
         denied: Array.isArray(av.denied) ? av.denied.filter((s) => str(s, 80)).slice(0, 50) as string[] : [],
@@ -151,6 +202,11 @@ export function validateIngest(raw: unknown): { ok: true; data: IngestPayload; d
       app_version: str(r.app_version, 40) ? String(r.app_version) : undefined,
     },
   };
+}
+
+/** "3 values were out of range and ignored" (singular when 1). */
+export function droppedNote(n: number): string {
+  return n === 1 ? "1 value was out of range and ignored" : `${n} values were out of range and ignored`;
 }
 
 /** Fraction of the shorter interval covered by the overlap (0-1). */
@@ -206,6 +262,31 @@ export function dedupeMeasurements<T extends { external_id: string; measured_at:
     if (!dup) {
       out.push(m);
       pool.push(m);
+    }
+  }
+  return out;
+}
+
+/**
+ * Device readings to keep: drops an incoming reading that matches an already-stored one of the same
+ * kind within 10 minutes and a small tolerance (the same cuff reading written by two apps, or a
+ * reading you also typed in). Re-sent readings with the same id are updates.
+ */
+export function dedupeVitals<T extends { external_id: string; kind: string; measured_at: string; value: number; value2?: number | null }>(
+  existing: { external_id: string | null; kind: string; measured_at: string; value: number; value2?: number | null }[],
+  incoming: T[],
+): T[] {
+  const tol: Record<string, number> = { bp: 2, glucose: 2, temperature: 0.1 };
+  const pool: typeof existing = [...existing];
+  const out: T[] = [];
+  for (const v of incoming) {
+    const t = tol[v.kind] ?? 0;
+    const dup = pool.some((e) => e.external_id !== v.external_id && e.kind === v.kind &&
+      Math.abs(Date.parse(e.measured_at) - Date.parse(v.measured_at)) <= 10 * 60_000 &&
+      Math.abs(Number(e.value) - v.value) <= t && Math.abs(Number(e.value2 ?? 0) - Number(v.value2 ?? 0)) <= t);
+    if (!dup) {
+      out.push(v);
+      pool.push(v);
     }
   }
   return out;

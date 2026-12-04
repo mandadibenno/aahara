@@ -64,6 +64,9 @@ Open the `android/` folder, let Studio create the Gradle wrapper, and run on you
 | HRV, SpO₂, respiratory rate, VO₂ max | Individual readings averaged per day | n/a |
 | Sleep sessions and stages, workouts | Individual records with Health Connect ids | Server drops sessions overlapping another app's by more than 50% |
 | Weight, body fat | Individual records | Server drops readings within 10 minutes and 0.2 kg of another app's |
+| Blood pressure, blood glucose, body temperature | Individual readings (mmHg, mg/dL, °C), with glucose timing (fasting, before or after a meal) when the app recorded it | Server drops a reading within 10 minutes and 2 mmHg / 2 mg/dL / 0.1 °C of one already stored, including one you typed in. They appear in **Health → Logs** labelled Health Connect |
+
+Every sync is listed in **Me → Connections → Sync history**. If you also connect WHOOP or Oura directly, see [connectors.md](connectors.md) for which source wins when both record the same thing.
 
 ## Limitations
 

@@ -113,7 +113,14 @@ const store: Record<string, Record<string, unknown>[]> = {
   ai_usage: [],
   ai_conversations: [],
   ai_messages: [],
-  device_links: [],
+  device_links: [{ id: "dev1", user_id: ME, label: "Galaxy S24", created_at: iso(d(-40)), last_seen_at: iso(today, "07:45"), revoked_at: null, app_version: "0.2.0" }],
+  connections: [{ id: "cn1", user_id: ME, provider: "whoop", status: "active", connected_at: iso(d(-12)), last_sync_at: iso(today, "06:10"), last_success_at: iso(today, "06:10"), last_error: null }],
+  sync_runs: [
+    { id: "sr1", user_id: ME, source: "health_connect", trigger: "device", status: "ok", started_at: iso(today, "07:45"), records_in: 64, stored: 61, duplicates: 2, lower_priority: 1, dropped: 0, error: null },
+    { id: "sr2", user_id: ME, source: "whoop", trigger: "scheduled", status: "ok", started_at: iso(today, "06:10"), records_in: 18, stored: 18, duplicates: 0, lower_priority: 0, dropped: 0, error: null },
+    { id: "sr3", user_id: ME, source: "whoop", trigger: "scheduled", status: "error", started_at: iso(d(-1), "21:10"), records_in: 0, stored: 0, duplicates: 0, lower_priority: 0, dropped: 0, error: "WHOOP asked Ojas to slow down. It will try again later." },
+    { id: "sr4", user_id: ME, source: "health_connect", trigger: "device", status: "partial", started_at: iso(d(-1), "19:30"), records_in: 70, stored: 66, duplicates: 3, lower_priority: 0, dropped: 1, error: "1 value was out of range and ignored" },
+  ],
   saved_meals: [],
   foods: [
     { id: "fd1", key: "u_demo_pappu", owner_id: ME, name: "Amma's tomato pappu", aliases: [], category: "dish", unit: "pc", grams_per_piece: 250, cooked_factor: null, kcal: 214, protein_g: 11.2, carbs_g: 28.6, fat_g: 5.4, fibre_g: 4.9, diet: "veg", allergens: ["milk"], source: "Your recipe", kind: "dish", barcode: null, brand: null, sugar_g: null, salt_g: null,
@@ -295,6 +302,12 @@ export const supabase = {
   functions: {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
+      if (name === "connect" && opts?.body?.action === "providers") return { data: { providers: [
+        { id: "whoop", name: "WHOOP", provides: ["Recovery, resting heart rate and HRV", "Sleep with stages", "Workouts and day strain"] },
+        { id: "oura", name: "Oura", provides: ["Sleep with stages, resting heart rate and HRV", "Readiness and sleep scores", "Steps, calories, workouts and blood oxygen"] },
+      ] }, error: null };
+      if (name === "connect" && opts?.body?.action === "sync") return { data: { status: "ok", result: { stored: 6, duplicates: 0 } }, error: null };
+      if (name === "connect" && opts?.body?.action === "disconnect") return { data: { disconnected: true, revoked: true }, error: null };
       const sample = { barcode: "0000000000024", name: "Ragi biscuits (sample)", brand: "Sample brand", unit: "g", protein_g: 7.5, carbs_g: 66, fat_g: 18, fibre_g: 4, kcal_label: 460, sugar_g: 24, salt_g: 0.7, serving_size: 25, diet: null, allergens: ["gluten", "milk", "wheat"], missing: [] };
       if (name === "records-search") return { data: {
         sources: [

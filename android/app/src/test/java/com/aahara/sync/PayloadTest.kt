@@ -1,5 +1,6 @@
 package com.aahara.sync
 
+import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import org.json.JSONObject
@@ -31,6 +32,14 @@ class PayloadTest {
     }
 
     @Test
+    fun namesGlucoseTiming() {
+        assertEquals("fasting", PayloadMath.glucoseContext(BloodGlucoseRecord.RELATION_TO_MEAL_FASTING))
+        assertEquals("after_meal", PayloadMath.glucoseContext(BloodGlucoseRecord.RELATION_TO_MEAL_AFTER_MEAL))
+        assertEquals("random", PayloadMath.glucoseContext(BloodGlucoseRecord.RELATION_TO_MEAL_GENERAL))
+        assertEquals(null, PayloadMath.glucoseContext(BloodGlucoseRecord.RELATION_TO_MEAL_UNKNOWN))
+    }
+
+    @Test
     fun averagesReadingsPerDay() {
         val avg = PayloadMath.dailyAverage(listOf("2026-12-01" to 40.0, "2026-12-01" to 45.0, "2026-12-02" to 50.0))
         assertEquals(42.5, avg["2026-12-01"]!!, 0.001)
@@ -46,6 +55,10 @@ class PayloadTest {
             exercise = listOf(ExerciseItem("e1", "walking", null, "2026-12-01T01:00:00Z", "2026-12-01T01:40:00Z", "com.sec.android.app.shealth")),
             weights = listOf(Measurement("w1", "2026-12-01T01:30:00Z", 77.6, "com.sec.android.app.shealth")),
             bodyFat = emptyList(),
+            vitals = listOf(
+                VitalItem("bp1", "bp", "2026-12-01T02:00:00Z", 128.0, 82.0, null, "com.omronhealthcare.omronconnect"),
+                VitalItem("g1", "glucose", "2026-12-01T02:30:00Z", 104.0, null, "fasting", "com.accuchek"),
+            ),
             granted = listOf("Steps"),
             denied = listOf("Weight"),
             appVersion = "0.1.0",
@@ -57,6 +70,11 @@ class PayloadTest {
         assertTrue(json.getJSONArray("exercise").getJSONObject(0).isNull("title"))
         assertEquals(77.6, json.getJSONArray("weights").getJSONObject(0).getDouble("value"), 0.001)
         assertEquals("Weight", json.getJSONObject("availability").getJSONArray("denied").getString(0))
-        assertEquals(4, payload.recordCount)
+        val bp = json.getJSONArray("vitals").getJSONObject(0)
+        assertEquals("bp", bp.getString("kind"))
+        assertEquals(82.0, bp.getDouble("value2"), 0.001)
+        assertTrue(bp.isNull("context"))
+        assertTrue(json.getJSONArray("vitals").getJSONObject(1).isNull("value2"))
+        assertEquals(6, payload.recordCount)
     }
 }

@@ -1,5 +1,6 @@
 package com.aahara.sync
 
+import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import org.json.JSONArray
@@ -28,6 +29,17 @@ data class ExerciseItem(
 
 data class Measurement(val externalId: String, val measuredAt: String, val value: Double, val sourceApp: String)
 
+/** A home reading: blood pressure (value/value2 in mmHg), glucose (mg/dL) or body temperature (°C). */
+data class VitalItem(
+    val externalId: String,
+    val kind: String,
+    val measuredAt: String,
+    val value: Double,
+    val value2: Double?,
+    val context: String?,
+    val sourceApp: String,
+)
+
 /** Exactly what the wearable-ingest Edge Function accepts. */
 data class SyncPayload(
     val timezone: String,
@@ -36,11 +48,12 @@ data class SyncPayload(
     val exercise: List<ExerciseItem>,
     val weights: List<Measurement>,
     val bodyFat: List<Measurement>,
+    val vitals: List<VitalItem> = emptyList(),
     val granted: List<String>,
     val denied: List<String>,
     val appVersion: String,
 ) {
-    val recordCount: Int get() = daily.size + sleep.size + exercise.size + weights.size + bodyFat.size
+    val recordCount: Int get() = daily.size + sleep.size + exercise.size + weights.size + bodyFat.size + vitals.size
 
     fun toJson(): String {
         val root = JSONObject()
@@ -60,6 +73,10 @@ data class SyncPayload(
         }))
         root.put("weights", JSONArray(weights.map { measurementJson(it) }))
         root.put("body_fat", JSONArray(bodyFat.map { measurementJson(it) }))
+        root.put("vitals", JSONArray(vitals.map {
+            JSONObject().put("external_id", it.externalId).put("kind", it.kind).put("measured_at", it.measuredAt).put("value", it.value)
+                .put("value2", it.value2 ?: JSONObject.NULL).put("context", it.context ?: JSONObject.NULL).put("source_app", it.sourceApp)
+        }))
         root.put("availability", JSONObject().put("granted", JSONArray(granted)).put("denied", JSONArray(denied)))
         return root.toString()
     }
@@ -107,6 +124,15 @@ object PayloadMath {
     /** Average of point readings (e.g. HRV, SpO2) per local date. */
     fun dailyAverage(points: List<Pair<String, Double>>): Map<String, Double> =
         points.groupBy({ it.first }, { it.second }).mapValues { (_, v) -> round1(v.average()) }
+
+    /** Health Connect's glucose timing, in the words the app uses; unknown stays unknown. */
+    fun glucoseContext(relationToMeal: Int): String? = when (relationToMeal) {
+        BloodGlucoseRecord.RELATION_TO_MEAL_FASTING -> "fasting"
+        BloodGlucoseRecord.RELATION_TO_MEAL_BEFORE_MEAL -> "before_meal"
+        BloodGlucoseRecord.RELATION_TO_MEAL_AFTER_MEAL -> "after_meal"
+        BloodGlucoseRecord.RELATION_TO_MEAL_GENERAL -> "random"
+        else -> null
+    }
 
     fun round1(x: Double): Double = (x * 10).roundToInt() / 10.0
 }

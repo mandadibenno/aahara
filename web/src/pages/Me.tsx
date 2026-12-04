@@ -56,7 +56,7 @@ export function Me() {
       ]} />
 
       <Group title="Connections" rows={[
-        { to: "/me/settings#devices", label: "Phone and watch", sub: synced ? `Health Connect · synced ${relativeTime(synced)}` : "Health Connect on Android · not connected", icon: Smartphone, color: "var(--c-water)" },
+        { to: "/me/connections", label: "Devices and apps", sub: synced ? `Health Connect · synced ${relativeTime(synced)}` : "Phone, watch and connected apps; sync history", icon: Smartphone, color: "var(--c-water)" },
         { to: "/me/alexa", label: "Alexa", sub: alexaLinked ? "Linked" : "Ask Ojas on your Echo", icon: Mic, color: "var(--c-sleep)" },
       ]} />
 

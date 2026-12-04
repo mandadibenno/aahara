@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, Smartphone, Trash2 } from "../components/icons.tsx";
 import { useAiUsage, useConsents, useDevices, useGoal, useMemories, useProfile, useSettings, useUserId } from "../lib/hooks.ts";
@@ -243,6 +243,7 @@ export function SettingsPage() {
               </div>
             </Alert>
           ) : <Button variant="secondary" onClick={createPairCode} loading={busy === "pair"}><Smartphone size={16} aria-hidden /> Pair a phone</Button>}
+          <Link to="/me/connections" className="small">Connected apps and sync history</Link>
           <div className="list">
             {(devices.data ?? []).map((d) => (
               <div key={d.id} className="list-item small">

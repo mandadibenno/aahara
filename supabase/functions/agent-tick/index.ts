@@ -1,9 +1,12 @@
 // Called by Supabase Cron every minute. Queues due work for every user,
-// dispatches context-aware reminders, and hands AI tasks to agent-worker.
+// dispatches context-aware reminders, hands AI tasks to agent-worker, and
+// syncs a couple of due WHOOP/Oura connections (each roughly every 3 hours).
 // Runs whether or not anyone has the app open.
 import { background, env, json, serve } from "../_shared/http.ts";
 import { adminClient, requireCronSecret } from "../_shared/supabase.ts";
 import { dispatchReminders } from "../_shared/dispatch.ts";
+import { syncConnection } from "../_shared/connectors.ts";
+import type { ConnectionRow } from "../_shared/connectors.ts";
 
 serve(async (req) => {
   requireCronSecret(req);
@@ -31,5 +34,13 @@ serve(async (req) => {
     }));
   }
   out.dispatched = tasks?.length ?? 0;
+
+  // Connected services: claim a few due connections (locked, so a manual sync can't overlap) and sync them after the response.
+  const due = await a.rpc("claim_due_connections", { p_limit: Math.min(5, Math.max(1, Number(env("CONNECTIONS_PER_TICK", "2")))) });
+  if (due.error) out.connections = `error: ${due.error.message}`;
+  else {
+    for (const c of (due.data ?? []) as ConnectionRow[]) background(syncConnection(a, c, "scheduled"));
+    out.connections = due.data?.length ?? 0;
+  }
   return json(req, out);
 });

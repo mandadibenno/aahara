@@ -7,6 +7,9 @@ import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
+import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.BloodPressureRecord
+import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -54,6 +57,9 @@ class HealthReader(private val context: Context) {
             "VO2 max" to Vo2MaxRecord::class,
             "Weight" to WeightRecord::class,
             "Body fat" to BodyFatRecord::class,
+            "Blood pressure" to BloodPressureRecord::class,
+            "Blood glucose" to BloodGlucoseRecord::class,
+            "Body temperature" to BodyTemperatureRecord::class,
         )
 
         val READ_PERMISSIONS: Set<String> = RECORD_TYPES.values.map { HealthPermission.getReadPermission(it) }.toSet()
@@ -196,6 +202,27 @@ class HealthReader(private val context: Context) {
             readAll(BodyFatRecord::class, startInstant, endInstant).map { Measurement(it.metadata.id, it.time.toString(), PayloadMath.round1(it.percentage.value), it.metadata.dataOrigin.packageName) }
         } else emptyList()
 
+        // 5) Home readings (cuff, glucometer, thermometer), each kept as its own reading in canonical units.
+        val vitals = mutableListOf<VitalItem>()
+        if (has(granted, BloodPressureRecord::class)) {
+            readAll(BloodPressureRecord::class, startInstant, endInstant).forEach {
+                vitals += VitalItem(it.metadata.id, "bp", it.time.toString(), PayloadMath.round1(it.systolic.inMillimetersOfMercury),
+                    PayloadMath.round1(it.diastolic.inMillimetersOfMercury), null, it.metadata.dataOrigin.packageName)
+            }
+        }
+        if (has(granted, BloodGlucoseRecord::class)) {
+            readAll(BloodGlucoseRecord::class, startInstant, endInstant).forEach {
+                vitals += VitalItem(it.metadata.id, "glucose", it.time.toString(), PayloadMath.round1(it.level.inMilligramsPerDeciliter),
+                    null, PayloadMath.glucoseContext(it.relationToMeal), it.metadata.dataOrigin.packageName)
+            }
+        }
+        if (has(granted, BodyTemperatureRecord::class)) {
+            readAll(BodyTemperatureRecord::class, startInstant, endInstant).forEach {
+                vitals += VitalItem(it.metadata.id, "temperature", it.time.toString(), PayloadMath.round1(it.temperature.inCelsius),
+                    null, null, it.metadata.dataOrigin.packageName)
+            }
+        }
+
         val labels = RECORD_TYPES.entries.associate { (label, type) -> HealthPermission.getReadPermission(type) to label }
         return SyncPayload(
             timezone = zone.id,
@@ -204,6 +231,7 @@ class HealthReader(private val context: Context) {
             exercise = exercise,
             weights = weights,
             bodyFat = bodyFat,
+            vitals = vitals,
             granted = labels.filterKeys { it in granted }.values.toList(),
             denied = labels.filterKeys { it !in granted }.values.toList(),
             appVersion = appVersion,

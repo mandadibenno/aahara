@@ -6,7 +6,7 @@
 |---|---|---|
 | Web app | React 19, TypeScript, Vite, TanStack Query, React Router, Recharts, Workbox | All screens, offline app shell, push subscription, voice capture (Web Speech API), image downscaling before upload |
 | Shared core | Pure TypeScript (`supabase/functions/_shared/core`) | BMR/TDEE/adaptive expenditure, calorie floors, weight trend, plateau, roadmap, plan balancing, lab safety rules, reminder logic, wearable validation and de-duplication, food table. Imported by both the web app (`@core/*`) and the Edge Functions, so both always compute the same numbers. |
-| Database | Supabase Postgres 17 (production `aahara`; staging `ojas-staging`, see staging.md) | 39 tables, Row Level Security on every table, RPCs for households, sharing, consent and the task queue |
+| Database | Supabase Postgres 17 (production `aahara`; staging `ojas-staging`, see staging.md) | Row Level Security on every table, RPCs for households, sharing, consent and the task queue |
 | Storage | Supabase Storage | Private buckets `medical-documents` and `food-photos`, one folder per user |
 | Edge Functions | Deno | AI calls, the background agent, wearable ingestion, device pairing, export and deletion |
 | Scheduler | Supabase Cron (pg_cron + pg_net) | Calls `agent-tick` every 5 minutes |
@@ -135,10 +135,20 @@ sequenceDiagram
 ## Wearable data flow
 
 1. Samsung Health, the Fitbit app and the Pixel Watch app write to **Health Connect** on the phone.
-2. **Ojas Sync** reads it: daily totals through Health Connect's aggregation (which de-duplicates across apps using the priority you set), and sleep, workouts and weigh-ins as individual records with their Health Connect ids.
+2. **Ojas Sync** reads it: daily totals through Health Connect's aggregation (which de-duplicates across apps using the priority you set); sleep, workouts, weigh-ins and home readings (blood pressure, glucose, temperature) as individual records with their Health Connect ids.
 3. It uploads to `wearable-ingest` with a per-device token (only a SHA-256 hash is stored server-side).
-4. The function validates ranges, drops impossible values, removes overlapping sessions and weigh-ins written by two different apps, and upserts by id, so re-syncs update instead of duplicating.
-5. `wearable_sync_status` records what was granted or denied and when the last sync happened. The app shows this on every wearable tile.
+4. `validateIngest` checks ranges per source and drops impossible values; `_shared/ingest.ts` stores the rest (shared with direct connections, below).
+5. `wearable_sync_status` records what was granted or denied; `sync_runs` records every sync.
+
+## Connected services (WHOOP, Oura)
+
+Details and setup: [connectors.md](connectors.md).
+
+- **Tables:** `connections` (status, cursor; owner can read, server writes), `connection_tokens` (AES-GCM encrypted, no policies: server only), `oauth_states` (hashed single-use state and PKCE verifier, server only), `sync_runs` (history from every source; owner can read). `wearable_daily.source` records which source each daily value came from.
+- **Functions:** `connect` (user JWT: providers, start, sync, disconnect) and `connect-callback` (no JWT: the service redirects here; the single-use state identifies the person). `agent-tick` claims due connections each minute.
+- **Pure core** (`core/connectors.ts`, tested): provider registry, consent URL, token timing, incremental window (30 days first, then 2 days' overlap), source priority, and mappers from WHOOP v2, Oura v2 and HealthKit records to the common payload.
+- **Storage rules** (`_shared/ingest.ts`, used by every source): fixed source priority for daily values, overlap de-duplication for sessions, value-and-time de-duplication for weigh-ins and readings, upserts by id.
+- **Locks:** `claim_connection_sync` / `claim_due_connections` (service role only) mark a connection as syncing for up to 10 minutes, because both services issue single-use refresh tokens.
 
 ## Request authentication
 
