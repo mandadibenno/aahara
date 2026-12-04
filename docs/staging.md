@@ -45,6 +45,14 @@ select vault.create_secret('https://matqqfivsgqjekdlfkjh.supabase.co', 'aahara_p
 select vault.create_secret('<the same value as CRON_SECRET>', 'aahara_cron_secret');
 ```
 
+**Status (4 Dec 2026):** `CRON_SECRET` and both Vault secrets are set on ojas-staging, and `aahara-agent-tick` returns 200 every minute. If you ever rotate `CRON_SECRET`, update `aahara_cron_secret` with `vault.update_secret` to the same value, or the agent stops running.
+
+Check the agent (read-only):
+
+```bash
+npx -y supabase@3.4.0 db query --read-only --remote=matqqfivsgqjekdlfkjh "select status_code, left(content::text,200), created from net._http_response order by created desc limit 3"
+```
+
 ## Web app settings
 
 - In `web/.env.staging.local`, set `VITE_VAPID_PUBLIC_KEY` to the public key printed by `gen-vapid.ts`.

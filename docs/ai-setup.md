@@ -22,7 +22,13 @@ npx -y supabase@3.4.0 secrets set OPENAI_API_KEY=<your OpenAI key> OPENAI_MODEL=
 npx -y supabase@3.4.0 secrets set GEMINI_API_KEY=<your Gemini key> GEMINI_MODEL=gemini-3.8-flash --remote=matqqfivsgqjekdlfkjh
 ```
 
-Check them by name only: `npx -y supabase@3.4.0 secrets list --remote=matqqfivsgqjekdlfkjh` lists names and digests, never values. Then use **AI administration → Providers → Test connections**.
+Check them by name only: `npx -y supabase@3.4.0 secrets list --remote=matqqfivsgqjekdlfkjh` lists names and digests, never values. Then use **AI administration → Providers → Test connections**. From a terminal, the same test (and the benchmark) can be run with the staging `CRON_SECRET` instead of an admin sign-in. `<cron secret>` is a placeholder; read it from wherever you keep it, never paste it into chat:
+
+```bash
+curl -s -X POST https://matqqfivsgqjekdlfkjh.supabase.co/functions/v1/ai-admin -H "Content-Type: application/json" -H "x-cron-secret: <cron secret>" -d '{"action":"test"}'
+```
+
+For OpenAI the result also says whether the model is listed for your key (`model_listed`). Use `{"action":"benchmark"}` to run the synthetic benchmark.
 
 `AI_PROVIDER` is no longer used: the router decides. `AI_MODEL` and `AI_BACKUP_MODEL` still set Claude's models if you add its key.
 

@@ -291,5 +291,16 @@ export async function* respondStream(body: JS, opts: CallOptions & { startMs: nu
   }
 }
 
+/** Whether the model id is available to this API key (GET /v1/models/{id}). Null if it couldn't be checked. */
+export async function modelAvailable(model: string): Promise<boolean | null> {
+  try {
+    const res = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(model)}`, { headers: { Authorization: `Bearer ${key()}`, "User-Agent": "Ojas/1.0" }, signal: AbortSignal.timeout(10_000) });
+    await res.body?.cancel();
+    return res.ok ? true : res.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Didn't answer (busy, rate-limited, down, slow or misconfigured), as opposed to refusing or a bad request. */
 export const openaiUnavailable = (e: unknown) => e instanceof OpenAIError && [0, 401, 403, 404, 408, 409, 429, 500, 502, 503, 504].includes(e.status);

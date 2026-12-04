@@ -1,4 +1,4 @@
-// Admin AI tools (admins only): provider status and live routing, a connection test per provider, and
+// Admin AI tools (admins, or server-side operators holding CRON_SECRET): provider status and live routing, a connection test per provider, and
 // the benchmark on synthetic data. Configuration itself (providers, routes, budgets, prices) is edited
 // in the app through admin-only table policies; this function never returns key values, only whether
 // each key is set.
@@ -12,7 +12,8 @@ import { TOOLS } from "../_shared/aitools.ts";
 import { errorCode, openChat, structuredOnce } from "../_shared/llm.ts";
 import type { Content_ } from "../_shared/llm.ts";
 import { background, HttpError, json, readJson, serve } from "../_shared/http.ts";
-import { requireUser } from "../_shared/supabase.ts";
+import { adminClient, requireCronSecret, requireUser } from "../_shared/supabase.ts";
+import { modelAvailable } from "../_shared/openai.ts";
 import type { Admin } from "../_shared/supabase.ts";
 
 const SCHEMAS = {
@@ -25,9 +26,18 @@ const SCHEMAS = {
 const BENCH_TOOLS = TOOLS.filter((t) => ["log_water", "add_to_grocery_list", "create_reminder", "log_food", "remember"].includes(t.name));
 
 serve(async (req) => {
-  const { user, admin: a } = await requireUser(req);
-  const { data: isAdmin } = await a.from("app_admins").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (!isAdmin) throw new HttpError(403, "Admins only.");
+  // Operators (setup checks from a terminal) use the server's cron secret; people need an admin row.
+  let a, startedBy: string | null = null;
+  if (req.headers.get("x-cron-secret")) {
+    requireCronSecret(req);
+    a = adminClient();
+  } else {
+    const u = await requireUser(req);
+    a = u.admin;
+    startedBy = u.user.id;
+    const { data: isAdmin } = await a.from("app_admins").select("user_id").eq("user_id", startedBy).maybeSingle();
+    if (!isAdmin) throw new HttpError(403, "Admins only.");
+  }
   const body = await readJson<{ action?: string; providers?: ProviderId[]; cases?: string[] }>(req);
 
   switch (body.action) {
@@ -61,7 +71,8 @@ serve(async (req) => {
             content: "Is 2 + 2 equal to 4? Answer ok=true or ok=false.", schema: z.object({ ok: z.boolean() }), maxTokens: 200, timeoutMs: 25_000,
           });
           await recordAttempt(a, { userIds: [], task: "benchmark", provider: p.provider, model: r.model, usage: r.usage, status: r.finish === "ok" ? "ok" : "error", latencyMs: Date.now() - t0 });
-          return { provider: p.provider, model: r.model, ok: r.finish === "ok" && r.data?.ok === true, ms: Date.now() - t0, error: r.finish === "ok" ? null : r.finish };
+          const listed = p.provider === "openai" ? await modelAvailable(p.model) : null;
+          return { provider: p.provider, model: r.model, ok: r.finish === "ok" && r.data?.ok === true, ms: Date.now() - t0, error: r.finish === "ok" ? null : r.finish, model_listed: listed };
         } catch (e) {
           return { provider: p.provider, model: p.fast_model, ok: false, ms: Date.now() - t0, error: errorCode(e) };
         }
@@ -78,7 +89,7 @@ serve(async (req) => {
       const { data: running } = await a.from("ai_benchmark_runs").select("id").eq("status", "running").gte("started_at", new Date(Date.now() - 15 * 60_000).toISOString()).limit(1);
       if (running?.length) throw new HttpError(409, "A benchmark is already running. Wait for it to finish.");
       const { data: run, error } = await a.from("ai_benchmark_runs").insert({
-        started_by: user.id, note: `${cases.length} cases × ${providers.map((p) => p.model).join(", ")}`,
+        started_by: startedBy, note: `${cases.length} cases × ${providers.map((p) => p.model).join(", ")}`,
       }).select("id").single();
       if (error) throw error;
       background(runBenchmark(a, run.id, providers, cases));
