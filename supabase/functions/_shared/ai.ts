@@ -73,7 +73,12 @@ export async function structured<S extends z.ZodType>(r: StructuredRequest<S>): 
   }
 
   const { routing } = await routeFor(r.admin, r.task, { inputs, fast: r.fast, effort: r.effort, userIds: r.billTo });
-  if (!routing.candidates.length) throw new HttpError(503, noRouteMessage(routing), "ai_unavailable");
+  if (!routing.candidates.length) {
+    // Only a cooling-down provider is worth retrying; a privacy block, a switched-off task or a
+    // missing key won't change on retry, so fail once (403 is permanent for the task queue).
+    const transient = routing.blocked.some((b) => b.reason === "cooling_down");
+    throw new HttpError(transient ? 503 : 403, noRouteMessage(routing), "ai_unavailable");
+  }
   const sid = r.billTo[0] ? await safetyId(r.billTo[0]) : undefined;
   const timeoutMs = r.timeoutMs ?? (r.fast ? 25_000 : spec.interactive ? 30_000 : 90_000);
   let lastError: unknown = null;

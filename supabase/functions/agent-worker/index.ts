@@ -19,11 +19,15 @@ async function execute(a: Admin, task: AgentTask): Promise<void> {
     const { data: status } = await a.rpc("finish_agent_task", { p_id: task.id, p_ok: false, p_error: message });
     await agentLog(a, task.id, task.user_id, "error", `${task.kind} failed (${status})`, { message, attempt: task.attempts });
     if (status === "dead" && task.user_id && (task.kind === "daily_plan" || task.kind === "analyze_document")) {
-      await notify(a, task.user_id, "agent_error", {
-        title: task.kind === "daily_plan" ? "Couldn't prepare your meal plan" : "Couldn't analyse your report",
-        body: e instanceof HttpError ? message : "Something went wrong. Open the app to try again.",
-        url: task.kind === "daily_plan" ? "/plan" : "/reports",
-      });
+      const title = task.kind === "daily_plan" ? "Couldn't prepare your meal plan" : "Couldn't analyse your report";
+      const body = e instanceof HttpError ? message : "Something went wrong. Open the app to try again.";
+      const url = task.kind === "daily_plan" ? "/food" : "/health/records";
+      // The same failure again within 6 hours goes to the inbox only, so a phone isn't buzzed repeatedly.
+      const { count: repeat } = await a.from("notifications").select("id", { count: "exact", head: true })
+        .eq("user_id", task.user_id).eq("kind", "agent_error").eq("title", title).eq("body", body)
+        .gte("created_at", new Date(Date.now() - 6 * 3600_000).toISOString());
+      if (repeat) await a.from("notifications").insert({ user_id: task.user_id, kind: "agent_error", title, body, url, status: "inbox" });
+      else await notify(a, task.user_id, "agent_error", { title, body, url, tag: `agent-error-${task.kind}` });
     }
   }
 }
