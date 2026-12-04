@@ -366,7 +366,7 @@ function FinishForm({ list, onConfirm }: { list: GroceryList; onConfirm: OnConfi
   );
 }
 
-interface Alternatives { from: string; per_label?: string; ai: boolean; options: { food_key: string; name: string; amount_label: string; at_home: boolean; reason: string | null }[] }
+interface Alternatives { from: string; per_label?: string; ai: boolean; not_suggested?: { food_key: string; name: string; reason: string }[]; options: { food_key: string; name: string; amount_label: string; at_home: boolean; reason: string | null }[] }
 
 function AlternativesSheet({ line, from, to, onClose }: { line: GroceryLine | null; from: string; to: string; onClose: () => void }) {
   const qc = useQueryClient();
@@ -397,11 +397,14 @@ function AlternativesSheet({ line, from, to, onClose }: { line: GroceryLine | nu
   return (
     <Sheet open={!!line} onClose={onClose} title={line ? `Instead of ${line.name}` : "Alternatives"}>
       {alts.isLoading ? <Loading /> : alts.error ? <Alert tone="bad">{(alts.error as Error).message}</Alert> : !alts.data?.options.length ? (
-        <p className="muted">No stand-in suits everyone's diet and allergies here.</p>
+        <>
+          <p className="muted">No stand-in suits everyone's diet, allergies and health here.</p>
+          <HeldBack items={alts.data?.not_suggested} />
+        </>
       ) : (
         <div className="stack">
           <p className="small muted" style={{ margin: 0 }}>
-            Only options that fit everyone's diet and allergies. Amounts match the protein{alts.data.per_label ? ` of ${alts.data.per_label}` : ""}. Choosing one changes the plan from {shortDate(from)} to {shortDate(to)}, its nutrition and this list.
+            Only options that fit everyone's diet, allergies and health food rules. Amounts match the protein{alts.data.per_label ? ` of ${alts.data.per_label}` : ""}. Choosing one changes the plan from {shortDate(from)} to {shortDate(to)}, its nutrition and this list.
           </p>
           {alts.data.options.map((o) => (
             <div key={o.food_key} className="list-item">
@@ -413,9 +416,21 @@ function AlternativesSheet({ line, from, to, onClose }: { line: GroceryLine | nu
             </div>
           ))}
           {alts.data.ai && <p className="xs faint" style={{ margin: 0 }}>Order and reasons suggested by AI from the safe options above.</p>}
+          <HeldBack items={alts.data.not_suggested} />
         </div>
       )}
     </Sheet>
+  );
+}
+
+/** Close matches left out for health reasons, so a missing option isn't a mystery. */
+function HeldBack({ items }: { items?: { food_key: string; name: string; reason: string }[] }) {
+  if (!items?.length) return null;
+  return (
+    <div className="small" style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+      <div className="muted" style={{ marginBottom: 4 }}>Not suggested</div>
+      {items.map((h) => <div key={h.food_key}><span className="faint">{h.name.split(/[,(]/)[0].trim()}</span> <span className="muted">· {h.reason}</span></div>)}
+    </div>
   );
 }
 

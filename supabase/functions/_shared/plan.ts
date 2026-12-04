@@ -1,15 +1,17 @@
 // Next-day meal planning for one person or a whole household.
 // The AI chooses dishes and rough quantities; code then removes anything that
-// breaks an allergy or diet, computes nutrition from the food table, and
+// breaks an allergy, diet or health food rule (core/foodRules.ts), computes nutrition from the food table, and
 // rescales portions to each person's targets (core/planner.ts).
 import { z } from "zod";
 import { checkBudget, SAFETY_RULES, structured } from "./ai.ts";
 import type { Effort } from "./ai.ts";
 import { contextText, FOOD_CATALOG, loadFoods, memberContext } from "./health.ts";
 import type { MemberContext } from "./health.ts";
-import { balancePlan, fixPieceAmounts, MEAL_SLOTS, validatePlan } from "./core/planner.ts";
+import { balancePlan, fixPieceAmounts, MEAL_SLOTS, memberDayTotals, validatePlan } from "./core/planner.ts";
 import type { DayPlan, MemberTarget } from "./core/planner.ts";
 import { foodConflicts } from "./core/safety.ts";
+import { enforceFoodRules, foodRulesFor, rulesPromptText } from "./core/foodRules.ts";
+import type { FoodRule } from "./core/foodRules.ts";
 import { roundNutrients } from "./core/nutrition.ts";
 import { weekdayOf } from "./core/time.ts";
 import { HttpError } from "./http.ts";
@@ -109,11 +111,14 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
   const contexts: MemberContext[] = [];
   for (let i = 0; i < eligible.length; i++) contexts.push(await memberContext(a, eligible[i], req.date, labels[i]));
   const foods = await loadFoods(a, eligible);
+  // Food rules from each person's labs and conditions, enforced below whatever the AI returns.
+  const rules = new Map<string, FoodRule[]>(contexts.map((c) => [c.id, foodRulesFor({ labs: c.labs, conditions: c.conditions, today: req.date })]));
   const custom = [...foods.values()].filter((f) => f.key.startsWith("u_"));
 
   const content = [
     `Plan the meals for ${WEEKDAYS[weekdayOf(req.date)]}, ${req.date}, for ${eligible.length === 1 ? "one person" : `${eligible.length} people who live together and want to share meals where it suits both`}.`,
     ...contexts.map(contextText),
+    ...contexts.map((c) => rulesPromptText(c.label, rules.get(c.id) ?? [])),
     custom.length ? `Custom foods (per 100 g unless "pc"): ${custom.map((f) => `${f.key} | ${f.name} | P ${f.protein_g} C ${f.carbs_g} F ${f.fat_g} fibre ${f.fibre_g} | ${f.unit}`).join("; ")}` : "",
     req.notes ? `Requests from the household: ${req.notes.slice(0, 600)}` : "",
     req.availableIngredients ? `Ingredients at home to use up: ${req.availableIngredients.slice(0, 600)}` : "",
@@ -134,6 +139,8 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
 
   // Map labels to people and drop anything unsafe or unknown.
   const warnings: string[] = [];
+  // Logs are readable by the plan owner, so they say that a health rule applied, not which one.
+  const healthNote = (name: string, notes: string[]) => { if (notes.length) warnings.push(`${name}: ${notes.length} change${notes.length === 1 ? "" : "s"} for their health food rules.`); };
   const labelToId = new Map(labels.map((l, i) => [l, eligible[i]]));
   const plan: DayPlan = {
     rationale: data.rationale,
@@ -172,6 +179,9 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     }
     warnings.push(...conflicts.map((c) => `Removed ${foods.get(c.food_key)?.name ?? c.food_key} for ${ctx.profile.display_name}: ${c.reason}.`));
   }
+  for (const ctx of contexts) {
+    healthNote(ctx.profile.display_name, enforceFoodRules(plan, ctx.id, rules.get(ctx.id) ?? [], foods));
+  }
   for (const m of plan.meals) {
     for (const d of m.dishes) d.portions = d.portions.filter((p) => p.member_id && p.ingredients.length);
     m.dishes = m.dishes.filter((d) => d.portions.length);
@@ -190,12 +200,18 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
   }));
   warnings.push(...fixPieceAmounts(plan, foods));
   const balanced = balancePlan(plan, foods, targets);
+  // Rescaling may enlarge a limited staple (white rice) again: limits win over calorie targets.
+  // Nothing about the rules is stored in the plan, which the whole household can read.
+  for (const c of contexts) {
+    healthNote(c.profile.display_name, enforceFoodRules(balanced.plan, c.id, rules.get(c.id) ?? [], foods));
+    for (const m of balanced.plan.meals) for (const d of m.dishes) d.portions = d.portions.filter((p) => p.member_id !== c.id || p.ingredients.length);
+  }
   const memberTotals: Record<string, unknown> = {};
   for (const c of contexts) {
     const r = balanced.report[c.id];
     memberTotals[c.id] = {
       name: c.profile.display_name,
-      totals: roundNutrients(r.after),
+      totals: roundNutrients(memberDayTotals(balanced.plan, c.id, foods)),
       target: c.targets.targets,
       target_source: c.targets.source,
       adjustments: r.changes,

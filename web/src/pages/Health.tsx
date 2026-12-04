@@ -1,8 +1,9 @@
 // Health overview: what has changed, what needs a look, and where each fact came from.
 import { Link } from "react-router";
-import { ChevronRight, FileText, Pill, Scale, Smartphone, Stethoscope, Upload } from "../components/icons.tsx";
+import { ChevronRight, FileText, Pill, Salad, Scale, Smartphone, Stethoscope, Upload } from "../components/icons.tsx";
 import { useConditions, useDocuments, useLabResults, useMedications, useSyncStatus, useWeights } from "../lib/hooks.ts";
-import { relativeTime, SEVERITY, shortDate } from "../lib/format.ts";
+import { relativeTime, SEVERITY, shortDate, todayLocal } from "../lib/format.ts";
+import { foodRulesFor } from "@core/foodRules.ts";
 import { needsALook, resultText, weightChange } from "../lib/health.ts";
 import { Chip, Empty, Skeleton } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
@@ -33,6 +34,11 @@ export function Health() {
   const change30 = weightChange(w, 30);
   const activeMeds = (meds.data ?? []).filter((m) => m.active);
   const activeConditions = (conditions.data ?? []).filter((c) => c.status === "active");
+  const rules = labs.data && conditions.data ? foodRulesFor({
+    today: todayLocal(),
+    labs: labs.data.map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
+    conditions: conditions.data.filter((c) => c.status !== "resolved").map((c) => c.name),
+  }) : [];
 
   return (
     <div className="stack stack-lg">
@@ -67,6 +73,24 @@ export function Health() {
         )}
         {flagged.length > 0 && <p className="xs muted">Compared with the reference range printed on each report. This is not a diagnosis; your doctor can tell you what it means for you.</p>}
       </section>
+
+      {rules.length > 0 && (
+        <section className="stack" aria-labelledby="food-rules">
+          <h2 id="food-rules" className="row nowrap"><Salad size={18} aria-hidden /> Food rules from your health</h2>
+          <ul className="list-card" role="list">
+            {rules.map((r) => (
+              <li key={r.id} className="list-row">
+                <span className="grow">
+                  <span className="bold">{r.title}</span>
+                  <span className="small" style={{ display: "block" }}>{r.summary}.</span>
+                  <span className="xs muted" style={{ display: "block" }}>Because: {r.because}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="xs muted">Your meal plans and ingredient swaps follow these, for you only. They choose foods; they don't treat anything or change your medicines. Others in your household see only that a swap doesn't suit someone, never why.</p>
+        </section>
+      )}
 
       <section className="bento" aria-label="Your health at a glance">
         <Tile to="/health/weight" icon={<Scale size={16} aria-hidden />} color="var(--c-energy)" label="Weight">

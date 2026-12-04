@@ -51,7 +51,8 @@ sequenceDiagram
 | Food photo estimates | AI estimate, always reviewed by the person before saving |
 | Report summaries, plans' rationale, coaching notes | AI-generated and labelled as such |
 | Grocery quantities | Calculated from the ready meal plans minus kitchen stock (`core/grocery.ts`); recipe conversions such as rotis → atta are marked "est." |
-| Ingredient alternatives | Candidates filtered in code by everyone's diet and allergies, amounts matched on protein; the AI only orders them and gives a short reason |
+| Health food rules | Deterministic (`core/foodRules.ts`): labs from the last 18 months and recorded conditions become foods to avoid and daily limits for that person only. The planner removes or trims anything that breaks them after the AI answers, and again after portions are rescaled |
+| Ingredient alternatives | Candidates filtered in code by everyone's diet, allergies and health food rules, amounts matched on protein; the AI only orders them and gives a short reason |
 | Budget | Only from prices you typed in after shopping; shown with "prices known for N of M" |
 
 ## Grocery and kitchen
@@ -63,6 +64,25 @@ sequenceDiagram
 - **Offline:** the last plans, stock and choices are kept on the phone (removed on sign-out); changes made without signal wait in a queue and are sent in order when the connection returns.
 - **Evening reminder:** a reminder of kind `grocery` builds tomorrow's list and only notifies when something needs buying ("You need to purchase 8 ingredients for your planned meals"), opening `/food/grocery?when=tomorrow`.
 - **Alexa:** "what groceries do I need", "add eggs to my grocery list", "I already have rice at home", "what ingredients do I need for dinner". Item names and counts only; no health data is spoken.
+
+## Health food rules
+
+| Trigger (lab or condition) | Food rule |
+|---|---|
+| HbA1c ≥ 6.5% or fasting glucose ≥ 126 mg/dl, or diabetes | No added sugar, sweets, sweetened tea or refined flour; white rice and poha ≤ 150 g raw a day; sweet fruit ≤ 150 g |
+| HbA1c 5.7–6.4% or fasting glucose 100–125, or prediabetes / PCOS | No sweets or sweetened tea; added sugar ≤ 10 g; white rice ≤ 200 g raw |
+| High triglycerides | No sweets, sweetened drinks or fried snacks; added sugar ≤ 10 g |
+| High LDL, total or non-HDL cholesterol, or heart disease | No fried snacks, butter or full-cream milk; ghee ≤ 5 g |
+| Low HDL | No fried snacks or refined flour |
+| High uric acid, or gout | No mutton, prawns, sardine or mackerel |
+| High potassium, or eGFR < 45 | No coconut water, banana, dates, potato, sweet potato, spinach or amaranth |
+| eGFR < 60, high creatinine, or kidney disease | No pickle or salty snacks (protein is left to the doctor) |
+| Hypertension | No pickle or salty snacks |
+| Fatty liver | No sweets, sweetened drinks or fried snacks; added sugar ≤ 10 g |
+
+- **Only for that person.** In a shared meal, each person's portion follows their own rules. Calorie and protein targets and medicines are never changed by a rule.
+- **Swaps suit everyone at the table.** A stand-in that someone in the household should avoid or limit is not offered, and the server refuses it. Only your own rules are named; others see "doesn't suit someone's health needs at your table", and Alexa just leaves it out.
+- **Nothing about the rules is stored in the shared plan.** The plan log says only how many items a person's rules changed. Each person sees their own rules, and why, on the Health screen.
 
 ## Wearable data flow
 

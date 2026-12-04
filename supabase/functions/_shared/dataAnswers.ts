@@ -10,7 +10,8 @@ import type { FoodLike } from "./core/nutrition.ts";
 import type { ReminderSchedule } from "./core/reminders.ts";
 import { localDate, localTime, weekdayOf, addDays } from "./core/time.ts";
 import { addToList, groceryList, markAtHome, mealIngredients } from "./grocery.ts";
-import { loadFoods } from "./health.ts";
+import { foodRulesForPeople, loadFoods } from "./health.ts";
+import { restricts } from "./core/foodRules.ts";
 import { currentPlan } from "./plans.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -28,8 +29,8 @@ async function remindersFor(a: Admin, userId: string, date: string) {
 
 const short = (name: string) => name.split(/[,(]/)[0].trim();
 
-/** Safe stand-ins for an ingredient: they must suit every household member's diet and allergies. */
-async function swapAnswer(a: Admin, userId: string, food: string): Promise<string> {
+/** Safe stand-ins for an ingredient: they must suit every household member's diet, allergies and health food rules. */
+async function swapAnswer(a: Admin, userId: string, food: string, today: string): Promise<string> {
   const [foods, { data: hm }] = await Promise.all([
     loadFoods(a, [userId]),
     a.from("household_members").select("household_id").eq("user_id", userId).maybeSingle(),
@@ -44,12 +45,14 @@ async function swapAnswer(a: Admin, userId: string, food: string): Promise<strin
   });
   const from = resolveFood(food, cat);
   if (!from) return `I couldn't find "${food}" in the food list. Open Grocery and tap the ingredient to see alternatives.`;
+  // Health rules filter silently: this answer may be spoken aloud, so it never says why.
+  const rules = [...(await foodRulesForPeople(a, ids, today)).values()].flat();
   const alts = alternativeCandidates(from, cat, {
-    diets: (people ?? []).map((p) => p.diet_type), allergies: (people ?? []).flatMap((p) => (p.allergies ?? []) as string[]), limit: 4,
-  });
-  if (!alts.length) return `I couldn't find a stand-in for ${short(from.name)} that suits everyone's diet and allergies.`;
+    diets: (people ?? []).map((p) => p.diet_type), allergies: (people ?? []).flatMap((p) => (p.allergies ?? []) as string[]), limit: 14,
+  }).filter((f) => !restricts(f.key, rules)).slice(0, 4);
+  if (!alts.length) return `I couldn't find a stand-in for ${short(from.name)} that suits everyone at your table.`;
   const per = from.unit === "pc" ? 1 : 100;
-  return `Instead of ${formatQty(per, from)} ${short(from.name).toLowerCase()}, these suit everyone's diet and allergies:\n${
+  return `Instead of ${formatQty(per, from)} ${short(from.name).toLowerCase()}, these suit everyone at your table:\n${
     alts.map((f) => `- ${short(f.name)}: about ${formatQty(substituteAmount(from, f, per), f)}`).join("\n")
   }\nTo swap it in your meal plan and grocery list, open Grocery, tap ${short(from.name)} and choose Alternatives.`;
 }
@@ -76,7 +79,7 @@ export async function answerIntent(a: Admin, userId: string, intent: DataIntent,
       return mealIngredients(row?.content ?? null, intent.slot, foods as Map<string, FoodLike>) ?? `There's no ${intent.slot.replace("_", " ")} in ${intent.day}'s plan.`;
     }
     case "swap":
-      return swapAnswer(a, userId, intent.food);
+      return swapAnswer(a, userId, intent.food, today);
     case "reminders":
       return remindersAnswer(await remindersFor(a, userId, dateOf(intent.day)), intent.day, intent.day === "today" ? localTime(now, tz) : null);
     default: {

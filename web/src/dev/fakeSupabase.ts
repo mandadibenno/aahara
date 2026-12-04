@@ -73,7 +73,10 @@ const store: Record<string, Record<string, unknown>[]> = {
   weekly_reports: [],
   medical_documents: [],
   document_analyses: [],
-  lab_results: [],
+  lab_results: [
+    { id: "l1", user_id: ME, document_id: null, test_code: "uric_acid", test_name: "Uric acid", value: 7.8, value_text: null, unit: "mg/dL", ref_low: 3.4, ref_high: 7.0, ref_text: null, flag: "high", severity: "watch", collected_on: d(-30), provenance: "clinical_extracted", verified: true },
+    { id: "l2", user_id: ME, document_id: null, test_code: "hba1c", test_name: "HbA1c", value: 5.9, value_text: null, unit: "%", ref_low: null, ref_high: 5.6, ref_text: null, flag: "high", severity: "watch", collected_on: d(-30), provenance: "clinical_extracted", verified: true },
+  ],
   health_conditions: [],
   medications: [],
   ai_memories: [{ id: "m1", user_id: ME, kind: "preference", content: "Prefers ragi dosa to oats for breakfast.", source: "assistant", created_at: iso(d(-5)), active: true }],
@@ -259,7 +262,7 @@ export const supabase = {
         { food_key: "paneer", name: "Paneer", amount_label: "140 g", at_home: false, reason: "Same protein, works in a masala gravy" },
         { food_key: "egg", name: "Egg, whole", amount_label: "4 eggs", at_home: false, reason: "Cheapest protein; make an egg curry" },
         { food_key: "chana_dal", name: "Chana dal (senaga pappu)", amount_label: "150 g", at_home: false, reason: "Vegetarian, more fibre" },
-      ] }, error: null };
+      ], not_suggested: [{ food_key: "mutton", name: "Mutton (goat), lean", reason: "Not for your uric acid food rules" }] }, error: null };
       if (name === "kitchen" && opts?.body?.action === "swap") return { data: { days: 2, places: 2, to: "Paneer" }, error: null };
       if (name === "context" && opts?.body?.action === "ask") return { data: { confirmed: ["At the office today: 8 hours 23 minutes.", "Gym visits today: 1, 1 hour 5 minutes in total.", "Steps: 8,070.", "Meals logged: 2."], interpretation: "A full workday and a gym session. A light, protein-rich dinner will help you recover.", range: { label: "today" } }, error: null };
       return { data: null, error: new Error("Not available in the design preview") };

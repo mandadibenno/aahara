@@ -7,6 +7,8 @@ import { bmi, detectPlateau, trendSeries, weeklyRate } from "./core/weight.ts";
 import type { TrendPoint } from "./core/weight.ts";
 import { addDays, ageOn, localDate } from "./core/time.ts";
 import { FOODS } from "./core/foods-data.ts";
+import { foodRulesFor, LAB_MAX_AGE_DAYS } from "./core/foodRules.ts";
+import type { FoodRule } from "./core/foodRules.ts";
 import type { FoodLike } from "./core/nutrition.ts";
 import { HttpError } from "./http.ts";
 import type { Admin } from "./supabase.ts";
@@ -310,3 +312,28 @@ export async function loadFoods(a: Admin, ownerIds: string[]): Promise<Map<strin
 export const FOOD_CATALOG = FOODS.map((f) =>
   `${f.key} | ${f.name} | per ${f.unit === "pc" ? "piece" : `100 ${f.unit}`}: ${Math.round(f.kcal)} kcal, P ${f.protein_g}, C ${f.carbs_g}, F ${f.fat_g}, fibre ${f.fibre_g} | ${f.category} | ${f.diet}${f.allergens.length ? ` | allergens: ${f.allergens.join(",")}` : ""}`
 ).join("\n");
+
+/**
+ * Health food rules (core/foodRules.ts) for each of these people, from their recent labs and current
+ * conditions. Used to keep ingredient swaps safe for everyone at the table. Only the person themself
+ * should be shown why a rule applies.
+ */
+export async function foodRulesForPeople(a: Admin, ids: string[], today: string): Promise<Map<string, FoodRule[]>> {
+  const out = new Map<string, FoodRule[]>(ids.map((id) => [id, []]));
+  if (!ids.length) return out;
+  const [labs, conds] = await Promise.all([
+    a.from("lab_results").select("user_id, test_code, value, flag, collected_on").in("user_id", ids)
+      .gte("collected_on", addDays(today, -LAB_MAX_AGE_DAYS)).lte("collected_on", today),
+    a.from("health_conditions").select("user_id, name, status").in("user_id", ids).neq("status", "resolved"),
+  ]);
+  if (labs.error) throw labs.error;
+  if (conds.error) throw conds.error;
+  for (const id of ids) {
+    out.set(id, foodRulesFor({
+      today,
+      labs: (labs.data ?? []).filter((l) => l.user_id === id).map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
+      conditions: (conds.data ?? []).filter((c) => c.user_id === id).map((c) => c.name),
+    }));
+  }
+  return out;
+}

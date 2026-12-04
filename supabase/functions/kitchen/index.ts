@@ -2,7 +2,8 @@
 // voice note or photo into kitchen stock.
 //
 // The AI only interprets and explains. Safety-critical choices are deterministic: alternatives can only
-// come from foods that suit every household member's diet and allergies (core/grocery.ts), and amounts,
+// come from foods that suit every household member's diet and allergies (core/grocery.ts) and their health
+// food rules (core/foodRules.ts), and amounts,
 // nutrition and the list are calculated, not guessed. Nothing is saved to the kitchen without the
 // person confirming it in the app.
 import { z } from "zod";
@@ -18,7 +19,9 @@ import { addDays, localDate } from "../_shared/core/time.ts";
 import { HttpError, json, readJson, serve } from "../_shared/http.ts";
 import { hasConsent, requireConsent, requireUser } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
-import { loadFoods } from "../_shared/health.ts";
+import { foodRulesForPeople, loadFoods } from "../_shared/health.ts";
+import { restricts } from "../_shared/core/foodRules.ts";
+import type { FoodRule } from "../_shared/core/foodRules.ts";
 import { kitchenScope } from "../_shared/grocery.ts";
 
 type Food = FoodLike & { aliases: string[]; kind: string; diet?: "vegan" | "veg" | "egg" | "nonveg"; allergens?: string[] };
@@ -42,6 +45,20 @@ async function people(a: Admin, userId: string) {
   return (ps ?? []).map((p) => ({ ...p, allergies: (p.allergies ?? []) as string[], goal: goals?.find((g) => g.user_id === p.id)?.goal_type ?? null }));
 }
 
+/** Everyone's health food rules, for the household's local "today". */
+async function householdRules(a: Admin, userId: string, ppl: { id: string; timezone?: string | null }[]): Promise<Map<string, FoodRule[]>> {
+  const tz = ppl.find((p) => p.id === userId)?.timezone || "Asia/Kolkata";
+  return foodRulesForPeople(a, ppl.map((p) => p.id), localDate(new Date(), tz));
+}
+
+/** Why a stand-in is held back. Only your own rule is named; someone else's health stays theirs. */
+function heldBack(foodKey: string, userId: string, rules: Map<string, FoodRule[]>): string | null {
+  const mine = (rules.get(userId) ?? []).filter((r) => restricts(foodKey, [r]));
+  if (mine.length) return `Not for your ${mine.map((r) => r.title.toLowerCase()).join(" and ")} food rules`;
+  for (const [id, rs] of rules) if (id !== userId && restricts(foodKey, rs)) return "Doesn't suit someone's health needs at your table";
+  return null;
+}
+
 const Ranked = z.object({
   choices: z.array(z.object({ food_key: z.string(), reason: z.string() })),
 });
@@ -50,8 +67,12 @@ async function alternatives(a: Admin, userId: string, foodKey: string) {
   const [cat, ppl, scope] = await Promise.all([catalogue(a, userId), people(a, userId), kitchenScope(a, userId)]);
   const from = cat.find((f) => f.key === foodKey);
   if (!from) throw new HttpError(404, "That ingredient isn't in the food list.");
-  const candidates = alternativeCandidates(from, cat, { diets: ppl.map((p) => p.diet_type), allergies: ppl.flatMap((p) => p.allergies), limit: 8 });
-  if (!candidates.length) return { from: foodKey, options: [], ai: false };
+  const rules = await householdRules(a, userId, ppl);
+  const near = alternativeCandidates(from, cat, { diets: ppl.map((p) => p.diet_type), allergies: ppl.flatMap((p) => p.allergies), limit: 14 });
+  const held = near.flatMap((c) => { const why = heldBack(c.key, userId, rules); return why ? [{ food_key: c.key, name: c.name, reason: why }] : []; });
+  const candidates = near.filter((c) => !held.some((h) => h.food_key === c.key)).slice(0, 8);
+  const not_suggested = held.slice(0, 3);
+  if (!candidates.length) return { from: foodKey, options: [], ai: false, not_suggested };
   const { data: pantry } = await a.from("pantry_items").select("food_key, quantity, price_per_unit").eq("scope_id", scope).in("food_key", candidates.map((c) => c.key));
   const atHome = new Set((pantry ?? []).filter((p) => p.quantity == null || Number(p.quantity) > 0).map((p) => p.food_key));
   const per = from.unit === "pc" ? 1 : 100;
@@ -85,7 +106,7 @@ async function alternatives(a: Admin, userId: string, foodKey: string) {
     }
   }
   if (!ai) ranked = [...base.filter((b) => b.at_home), ...base.filter((b) => !b.at_home)];
-  return { from: foodKey, per_label: formatQty(per, from), options: ranked.slice(0, 4), ai };
+  return { from: foodKey, per_label: formatQty(per, from), options: ranked.slice(0, 4), ai, not_suggested };
 }
 
 /** Swaps an ingredient in every current plan of the household between two dates, recalculating nutrition. */
@@ -96,6 +117,8 @@ async function swap(a: Admin, userId: string, fromKey: string, toKey: string, fr
   // Re-check on the server: the stand-in must suit everyone, whatever the app sent.
   const allowed = alternativeCandidates(from, cat, { diets: ppl.map((p) => p.diet_type), allergies: ppl.flatMap((p) => p.allergies), limit: 50 });
   if (!allowed.some((f) => f.key === toKey)) throw new HttpError(422, `${to.name} doesn't suit everyone's diet or allergies here.`);
+  const why = heldBack(toKey, userId, await householdRules(a, userId, ppl));
+  if (why) throw new HttpError(422, `${to.name}: ${why.toLowerCase()}.`);
   if (toDate < fromDate || addDays(fromDate, 14) < toDate) throw new HttpError(400, "Choose up to two weeks.");
 
   const { data: plans } = await a.from("meal_plans").select("id, plan_date, content, member_ids, member_totals")
