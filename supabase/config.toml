@@ -47,6 +47,10 @@ deno_version = 2
 verify_jwt = true
 import_map = "./functions/deno.json"
 
+[functions.kitchen]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
 [functions.estimate-food]
 verify_jwt = true
 import_map = "./functions/deno.json"

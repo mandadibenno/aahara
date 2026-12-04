@@ -4,13 +4,19 @@
 import type { DayPlan, MealSlot } from "./planner.ts";
 import { prepTasks } from "./briefing.ts";
 import { minutesOfDay } from "./time.ts";
+import { parseGroceryCommand } from "./grocery.ts";
+import type { GroceryList, SpokenItem } from "./grocery.ts";
 
 export type Day = "today" | "tomorrow";
 export type DataIntent =
   | { kind: "meal"; day: Day; slot: MealSlot | null }
   | { kind: "cook"; day: Day; slot: MealSlot | null }
   | { kind: "prep"; day: Day }
-  | { kind: "grocery" }
+  | { kind: "grocery"; when: "today" | "tomorrow" | "week" }
+  | { kind: "ingredients"; day: Day; slot: MealSlot }
+  | { kind: "grocery_add"; items: SpokenItem[] }
+  | { kind: "pantry_have"; items: SpokenItem[] }
+  | { kind: "swap"; food: string }
   | { kind: "reminders"; day: Day };
 
 const SLOTS: [RegExp, MealSlot][] = [
@@ -31,12 +37,28 @@ export function matchDataQuestion(question: string): DataIntent | null {
   const slot = SLOTS.find(([re]) => re.test(s))?.[1] ?? null;
   const asks = /\b(what|what's|whats|which|when|tell|show|list|read|give|any|do i|do we|have i|have we)\b|^ (today's|tomorrow's|my|our) /.test(s) || /\?\s*$/.test(s);
 
+  // Kitchen commands ("add eggs to my list", "I already have rice at home") are carried out straight away.
+  const command = parseGroceryCommand(question);
+  if (command) return command.kind === "add" ? { kind: "grocery_add", items: command.items } : { kind: "pantry_have", items: command.items };
+  // "Replace paneer with another protein": safe stand-ins from the food table. Whole meals are left to the AI.
+  const swap = s.match(/\b(?:replace|swap|substitute|alternatives? (?:to|for)) (?:the |my |our )?([a-z ]{3,30}?)(?: (?:with|for|by)\b.*)?\s*\??\s*$/);
+  if (swap && !/\b(meal|lunch|dinner|breakfast|snack|plan|menu|day|it|this|that|something)\b/.test(swap[1])) return { kind: "swap", food: swap[1].trim() };
+  // "What ingredients do I need for dinner?" / "for tomorrow's meals?"
+  if (asks && /\b(ingredients?|need (for|to (make|cook)))\b/.test(s)) {
+    if (slot) return { kind: "ingredients", day: /\btonight\b/.test(s) ? "today" : day, slot };
+    if (/\b(tomorrow|today|tonight|meals?)\b/.test(s)) return { kind: "grocery", when: day === "tomorrow" || !/\b(today|tonight)\b/.test(s) ? "tomorrow" : "today" };
+  }
+
   // "What should I soak tonight?" is a lookup even though it says "should".
   if (/\b(soak|soaking|prep ahead|prepare ahead|get ready|night before|before bed|marinate|ferment|batter)\b/.test(s) && !/\bwhy\b/.test(s)) {
     return { kind: "prep", day: /\b(tonight|before bed|night before)\b/.test(s) ? "tomorrow" : day };
   }
   if (ADVICE.test(s)) return null;
-  if (/\b(grocer(y|ies)|shopping list|shopping|to buy|need to buy|should (i|we) buy|what to buy)\b/.test(s)) return { kind: "grocery" };
+  if (/\b(grocer(y|ies)|shopping list|shopping|to buy|need to buy|should (i|we) buy|what to buy)\b/.test(s)) {
+    // "What do I need to buy today?" is today's shop, which is for tomorrow's meals.
+    const when = /\b(this week|week|weekly)\b/.test(s) ? "week" : /\b(today's meals|for today|tonight's)\b/.test(s) ? "today" : "tomorrow";
+    return { kind: "grocery", when };
+  }
   if (/\b(remind me|set (a|an) reminder|add (a|an) reminder|create (a|an) reminder)\b/.test(s)) return null; // an action, not a question
   if (/\breminders?\b/.test(s)) return { kind: "reminders", day };
   if (/\b(how (do|to|should|can) (i|we) (cook|make|prepare)|recipe|cooking steps|steps|method|how is it made)\b/.test(s)) return { kind: "cook", day, slot };
@@ -88,13 +110,18 @@ export function prepAnswer(plan: DayPlan | null, day: Day, pending = false): str
   return `${day === "tomorrow" ? "Tonight, for tomorrow" : "This morning"}:\n${tasks.map((t) => `- ${t}`).join("\n")}`;
 }
 
-export interface GroceryLine { name: string; buy: string; checked?: boolean }
-export function groceryAnswer(items: GroceryLine[] | null, range: string): string {
-  if (!items) return "There are no meal plans for the coming days yet, so there's no grocery list. Make plans in Plan, then open Grocery.";
-  const left = items.filter((i) => !i.checked);
-  if (!left.length) return `Everything on the grocery list for ${range} is ticked off.`;
-  const shown = left.slice(0, 25).map((i) => `- ${i.name}: ${i.buy}`);
-  return `Grocery list for ${range} (${left.length} item${left.length === 1 ? "" : "s"} left):\n${shown.join("\n")}${left.length > 25 ? `\n…and ${left.length - 25} more in Grocery.` : ""}`;
+const WHEN_WORD = { today: "today's meals", tomorrow: "tomorrow's meals", week: "the next 7 days" } as const;
+
+/** The shopping list in words: what to buy, and what the kitchen already covers. */
+export function shoppingAnswer(l: GroceryList, when: keyof typeof WHEN_WORD): string {
+  const open = l.lines.filter((x) => x.status !== "in_cart" && x.status !== "unavailable");
+  if (!l.days_planned.length && !l.lines.length) {
+    return when === "tomorrow" ? "Tomorrow's meal plan isn't ready yet, so there's nothing to shop for. It's made automatically in the evening, or you can make it now in Plan." : `There's no meal plan for ${WHEN_WORD[when]} yet, so there's no grocery list.`;
+  }
+  const home = l.at_home.length ? `\nAlready at home: ${l.at_home.slice(0, 12).map((x) => x.name.split(/[,(]/)[0].trim()).join(", ")}${l.at_home.length > 12 ? ", and more" : ""}.` : "";
+  if (!open.length) return `You have everything for ${WHEN_WORD[when]}.${l.in_cart ? ` ${l.in_cart} item${l.in_cart === 1 ? " is" : "s are"} in your cart.` : ""}${home}`;
+  const rows = open.slice(0, 25).map((x) => `- ${x.name.split(/[,(]/)[0].trim()}${x.buy_label ? `: ${x.estimated ? "about " : ""}${x.buy_label}` : ""}`);
+  return `For ${WHEN_WORD[when]} you need to buy ${open.length} item${open.length === 1 ? "" : "s"}:\n${rows.join("\n")}${open.length > 25 ? `\n…and ${open.length - 25} more in Grocery.` : ""}${home}`;
 }
 
 export function remindersAnswer(list: { title: string; time: string }[], day: Day, nowLocal: string | null): string {

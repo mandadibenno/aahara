@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cookAnswer, groceryAnswer, matchDataQuestion, mealAnswer, prepAnswer, remindersAnswer } from "./dataAnswers.ts";
+import { cookAnswer, matchDataQuestion, shoppingAnswer, mealAnswer, prepAnswer, remindersAnswer } from "./dataAnswers.ts";
 import type { DayPlan } from "./planner.ts";
 
 const plan: DayPlan = {
@@ -20,8 +20,16 @@ describe("which questions are answered from saved data", () => {
     ["show me tomorrow's plan", { kind: "meal", day: "tomorrow", slot: null }],
     ["How do I make tonight's dinner?", { kind: "cook", day: "today", slot: "dinner" }],
     ["What should I soak tonight?", { kind: "prep", day: "tomorrow" }],
-    ["What's on my grocery list?", { kind: "grocery" }],
-    ["what do we need to buy", { kind: "grocery" }],
+    ["What's on my grocery list?", { kind: "grocery", when: "tomorrow" }],
+    ["what do we need to buy", { kind: "grocery", when: "tomorrow" }],
+    ["What groceries do I need to buy today?", { kind: "grocery", when: "tomorrow" }],
+    ["What ingredients are required for tomorrow's meals?", { kind: "grocery", when: "tomorrow" }],
+    ["what's on this week's shopping list", { kind: "grocery", when: "week" }],
+    ["What ingredients do I need for dinner?", { kind: "ingredients", day: "today", slot: "dinner" }],
+    ["Add eggs to my grocery list", { kind: "grocery_add", items: [{ name: "eggs", qty: null, unit: null }] }],
+    ["I already have rice and eggs at home. Update my shopping list.", { kind: "pantry_have", items: [{ name: "rice", qty: null, unit: null }, { name: "eggs", qty: null, unit: null }] }],
+    ["I already have rice and eggs at home", { kind: "pantry_have", items: [{ name: "rice", qty: null, unit: null }, { name: "eggs", qty: null, unit: null }] }],
+    ["Replace paneer with another suitable protein source", { kind: "swap", food: "paneer" }],
     ["What reminders do I have today?", { kind: "reminders", day: "today" }],
   ])("%s", (q, want) => expect(matchDataQuestion(q)).toEqual(want));
 
@@ -56,10 +64,12 @@ describe("answers from saved data", () => {
     expect(prepAnswer(plan, "tomorrow")).toBe("Tonight, for tomorrow:\n- Soak whole green gram for the pesarattu");
     expect(prepAnswer(plan, "today")).toBe("This morning:\n- Chop the bottle gourd");
   });
-  it("lists groceries still to buy", () => {
-    const t = groceryAnswer([{ name: "Jowar flour", buy: "500 g" }, { name: "Milk", buy: "2 L", checked: true }], "this week");
-    expect(t).toBe("Grocery list for this week (1 item left):\n- Jowar flour: 500 g");
-    expect(groceryAnswer(null, "")).toMatch(/no grocery list/);
+  it("says what to buy and what's already at home", () => {
+    const base = { from: "2026-12-05", to: "2026-12-05", set_aside: [], days_planned: ["2026-12-05"], in_cart: 0, budget: null };
+    const line = (name: string, buy_label: string, extra = {}) => ({ name, buy_label, status: "open", estimated: false, ...extra }) as never;
+    const t = shoppingAnswer({ ...base, lines: [line("Toor dal (kandi pappu)", "250 g"), line("Whole-wheat atta", "150 g", { estimated: true })], at_home: [line("Rice, white", "")], to_buy: 2 }, "tomorrow");
+    expect(t).toBe("For tomorrow's meals you need to buy 2 items:\n- Toor dal: 250 g\n- Whole-wheat atta: about 150 g\nAlready at home: Rice.");
+    expect(shoppingAnswer({ ...base, lines: [], at_home: [], days_planned: [], to_buy: 0 }, "tomorrow")).toMatch(/isn't ready yet/);
   });
   it("lists the reminders still to come today", () => {
     const list = [{ title: "Drink water", time: "10:00" }, { title: "Evening walk", time: "18:30" }];

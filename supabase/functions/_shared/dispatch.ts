@@ -2,13 +2,16 @@
 // it decides from the person's own data whether a due reminder is useful now.
 import { evaluateReminder, nextFireAt } from "./core/reminders.ts";
 import type { ReminderContext, ReminderRow } from "./core/reminders.ts";
-import { localDate, zonedToUtc } from "./core/time.ts";
+import { addDays, localDate, zonedToUtc } from "./core/time.ts";
+import { buildList, eveningReminder } from "./core/grocery.ts";
+import { loadKitchen } from "./grocery.ts";
 import { notify } from "./push.ts";
 import type { Admin } from "./supabase.ts";
 
 const STALE_MS = 30 * 60_000; // a reminder missed by more than 30 min (e.g. outage) is not sent late
-// In Office Mode with focus on, only reminders that matter during work go out.
-const OFFICE_HOLD = new Set(["walk", "grocery", "meal_prep", "weigh_in", "custom"]);
+// In Office Mode with focus on, only reminders that matter during work go out. The grocery reminder is
+// not held: its whole point is to catch you on the way home from work, at the time you chose.
+const OFFICE_HOLD = new Set(["walk", "meal_prep", "weigh_in", "custom"]);
 
 export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ initialised: number; sent: number; skipped: number }> {
   const { data: due, error } = await a.from("reminders").select("*").eq("enabled", true)
@@ -73,12 +76,23 @@ export async function dispatchReminders(a: Admin, now = new Date()): Promise<{ i
       }
       const meal = r.meal_slot ? plan?.meals?.find((m) => m.slot === r.meal_slot) : null;
       const held = officeFocus && OFFICE_HOLD.has(r.kind);
-      const decision = held ? { action: "skip" as const, reason: "Office Mode: held until after work" } : evaluateReminder(r as ReminderRow, {
+      let decision: { action: "send" | "skip"; reason: string | null; title?: string; body?: string; url?: string } = held ? { action: "skip" as const, reason: "Office Mode: held until after work" } : evaluateReminder(r as ReminderRow, {
         ...ctx,
         plannedMeal: meal ? { title: meal.title, summary: meal.dishes.map((d) => d.name).join(", ") } : null,
       });
+      if (r.kind === "grocery" && decision.action === "send") {
+        // The shopping reminder speaks from tomorrow's real list, and stays quiet when there's nothing to buy.
+        const today = localDate(now, tz), tomorrow = addDays(today, 1);
+        try {
+          const k = await loadKitchen(a, userId, today, tomorrow);
+          const g = eveningReminder(buildList({ from: tomorrow, to: tomorrow, today, ...k }));
+          decision = g.send ? { action: "send", reason: null, title: g.title, body: g.body, url: g.url } : { action: "skip", reason: g.reason };
+        } catch (e) {
+          console.error("grocery reminder list failed", e instanceof Error ? e.message : e);
+        }
+      }
       if (decision.action === "send") {
-        await notify(a, userId, r.kind, { title: decision.title, body: decision.body, url: decision.url, tag: `reminder-${r.kind}` }, r.id, r.kind === "medication");
+        await notify(a, userId, r.kind, { title: decision.title ?? r.title, body: decision.body ?? "", url: decision.url ?? "/", tag: `reminder-${r.kind}` }, r.id, r.kind === "medication");
         sent++;
       } else {
         await a.from("notifications").insert({ user_id: userId, reminder_id: r.id, kind: r.kind, title: r.title, status: "skipped", skip_reason: decision.reason });

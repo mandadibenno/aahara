@@ -18,9 +18,9 @@ const plan = (date: string) => ({
     rationale: "Protein-forward breakfasts and a lighter dinner keep you both on track.",
     meals: [
       { slot: "breakfast", time: "08:00", title: "Ragi dosa with peanut chutney", dishes: [{ name: "Ragi dosa", portions: [{ member_id: ME, ingredients: [{ food_key: "ragi", amount: 60 }], serving_hint: "2 dosas" }, { member_id: PARTNER, ingredients: [{ food_key: "ragi", amount: 45 }], serving_hint: "1½ dosas" }] }] },
-      { slot: "lunch", time: "13:00", title: "Rice, dal and beans poriyal", dishes: [{ name: "Toor dal", portions: [{ member_id: ME, ingredients: [{ food_key: "toor_dal", amount: 40 }], serving_hint: "1 katori" }] }, { name: "Rice", portions: [{ member_id: ME, ingredients: [{ food_key: "rice_raw", amount: 60 }], serving_hint: "1 cup cooked" }] }] },
+      { slot: "lunch", time: "13:00", title: "Rice, dal and beans poriyal", dishes: [{ name: "Toor dal", portions: [{ member_id: ME, ingredients: [{ food_key: "toor_dal", amount: 40 }], serving_hint: "1 katori" }] }, { name: "Rice", portions: [{ member_id: ME, ingredients: [{ food_key: "rice_raw", amount: 60 }], serving_hint: "1 cup cooked" }] }, { name: "Beans poriyal", portions: [{ member_id: ME, ingredients: [{ food_key: "beans", amount: 100 }, { food_key: "curd", amount: 100 }], serving_hint: "1 katori" }] }] },
       { slot: "evening", time: "17:00", title: "Roasted chana and buttermilk", dishes: [{ name: "Roasted chana", portions: [{ member_id: ME, ingredients: [{ food_key: "chana_dal", amount: 30 }], serving_hint: "a handful" }] }] },
-      { slot: "dinner", time: "20:00", title: "Chicken curry with jowar roti", dishes: [{ name: "Jowar roti", portions: [{ member_id: ME, ingredients: [{ food_key: "jowar", amount: 60 }], serving_hint: "2 rotis" }] }] },
+      { slot: "dinner", time: "20:00", title: "Chicken curry with jowar roti", dishes: [{ name: "Jowar roti", portions: [{ member_id: ME, ingredients: [{ food_key: "jowar", amount: 60 }], serving_hint: "2 rotis" }] }, { name: "Chicken curry", portions: [{ member_id: ME, ingredients: [{ food_key: "chicken", amount: 150 }, { food_key: "onion", amount: 60 }, { food_key: "tomato", amount: 60 }, { food_key: "oil", amount: 8 }], serving_hint: "1 bowl" }, { member_id: PARTNER, ingredients: [{ food_key: "chicken", amount: 120 }, { food_key: "onion", amount: 50 }, { food_key: "tomato", amount: 50 }, { food_key: "oil", amount: 6 }], serving_hint: "1 bowl" }] }] },
     ],
   },
   member_totals: {}, created_at: iso(d(-1), "21:00"),
@@ -57,6 +57,18 @@ const store: Record<string, Record<string, unknown>[]> = {
     { id: "r3", user_id: ME, kind: "meal", title: "Dinner", enabled: true, schedule: { times: ["20:00"] }, next_fire_at: iso(today, "20:00") },
   ],
   notifications: [{ id: "n1", user_id: ME, kind: "plan", title: "Tomorrow's plan is ready", body: "Ragi dosa, rice and dal, chicken curry.", url: "/plan", status: "sent", read_at: null, created_at: iso(d(-1), "21:00"), skip_reason: null }],
+  pantry_items: [
+    { id: "p1", scope_id: HOUSE, food_key: "rice_raw", name: "Rice, white (sona masoori), raw", quantity: 4000, unit: "g", expires_on: null, price_per_unit: 62, price_updated_at: iso(d(-6)), source: "purchase", updated_at: iso(d(-6)) },
+    { id: "p2", scope_id: HOUSE, food_key: "toor_dal", name: "Toor dal (kandi pappu)", quantity: 120, unit: "g", expires_on: null, price_per_unit: 160, price_updated_at: iso(d(-6)), source: "purchase", updated_at: iso(d(-6)) },
+    { id: "p3", scope_id: HOUSE, food_key: "curd", name: "Curd (perugu), from toned milk", quantity: 400, unit: "g", expires_on: d(1), price_per_unit: null, price_updated_at: null, source: "manual", updated_at: iso(d(-1)) },
+    { id: "p4", scope_id: HOUSE, food_key: "oil", name: "Cooking oil", quantity: null, unit: "ml", expires_on: null, price_per_unit: null, price_updated_at: null, source: "manual", updated_at: iso(d(-9)) },
+    { id: "p5", scope_id: HOUSE, food_key: null, name: "Garam masala", quantity: null, unit: "g", expires_on: null, price_per_unit: null, price_updated_at: null, source: "manual", updated_at: iso(d(-9)) },
+  ],
+  grocery_items: [
+    { id: "gi1", scope_id: HOUSE, origin: "manual", food_key: null, name: "Dish soap", section: "other", status: "open", quantity: 1, unit: "pc", source: "app", created_at: iso(d(-1)) },
+    { id: "gi2", scope_id: HOUSE, origin: "manual", food_key: "banana", name: "Banana", section: "fruits", status: "open", quantity: 720, unit: "g", source: "alexa", created_at: iso(d(-1)) },
+  ],
+  kitchen_events: [],
   daily_summaries: [{ user_id: ME, summary_date: d(-1), content: { note: { headline: "Yesterday you hit your protein target and walked 7,800 steps.", went_well: [], to_improve: [], tomorrow_focus: ["Add a glass of water before lunch", "Keep dinner before 8:30 pm"] } } }],
   weekly_reports: [],
   medical_documents: [],
@@ -143,6 +155,25 @@ const TARGETS = {
 
 type Filter = (r: Record<string, unknown>) => boolean;
 
+interface KitchenArgs { p_key: string; p_kind: string; p_changes: { food_key: string; name?: string; unit?: string; delta: number; price_per_unit?: number; expires_on?: string | null }[]; p_clear: string[]; p_plan_date: string | null; p_slot: string | null }
+/** Same rules as the database function: each key counts once; usage only lowers counted stock. */
+function kitchenApply(a: KitchenArgs): boolean {
+  if (store.kitchen_events.some((e) => e.key === a.p_key)) return false;
+  store.kitchen_events.push({ id: a.p_key, scope_id: HOUSE, key: a.p_key, kind: a.p_kind, plan_date: a.p_plan_date, slot: a.p_slot });
+  for (const c of a.p_changes) {
+    const row = store.pantry_items.find((p) => p.food_key === c.food_key);
+    if (row) {
+      if (row.quantity != null) row.quantity = Math.max(0, Number(row.quantity) + c.delta);
+      if (c.price_per_unit != null) row.price_per_unit = c.price_per_unit;
+      if (c.expires_on) row.expires_on = c.expires_on;
+    } else if (a.p_kind !== "usage") {
+      store.pantry_items.push({ id: `p-${Math.random().toString(36).slice(2)}`, scope_id: HOUSE, food_key: c.food_key, name: c.name ?? c.food_key, unit: c.unit ?? "g", quantity: Math.max(0, c.delta), price_per_unit: c.price_per_unit ?? null, expires_on: c.expires_on ?? null, source: "purchase", updated_at: new Date().toISOString() });
+    }
+  }
+  store.grocery_items = store.grocery_items.filter((g) => !a.p_clear.includes(String(g.id)));
+  return true;
+}
+
 class Query implements PromiseLike<{ data: unknown; error: null; count?: number }> {
   private filters: Filter[] = [];
   private mode: "select" | "insert" | "update" | "delete" | "upsert" = "select";
@@ -153,7 +184,13 @@ class Query implements PromiseLike<{ data: unknown; error: null; count?: number 
   constructor(private table: string) {}
   select() { return this; }
   insert(v: Record<string, unknown> | Record<string, unknown>[]) { this.mode = "insert"; this.payload = (Array.isArray(v) ? v : [v]).map((r) => ({ id: `new-${Math.random().toString(36).slice(2)}`, created_at: new Date().toISOString(), ...r })); return this; }
-  upsert(v: Record<string, unknown> | Record<string, unknown>[]) { return this.insert(v); }
+  private conflict: string[] = [];
+  upsert(v: Record<string, unknown> | Record<string, unknown>[], o?: { onConflict?: string }) {
+    this.insert(v);
+    this.mode = "upsert";
+    this.conflict = (o?.onConflict ?? "id").split(",").filter((k) => k !== "scope_id");
+    return this;
+  }
   update(v: Record<string, unknown>) { this.mode = "update"; this.patch = v; return this; }
   delete() { this.mode = "delete"; return this; }
   eq(k: string, v: unknown) { this.filters.push((r) => r[k] === v); return this; }
@@ -175,7 +212,17 @@ class Query implements PromiseLike<{ data: unknown; error: null; count?: number 
   maybeSingle() { this.one = "maybe"; return this; }
   private run() {
     const rows = (store[this.table] ??= []);
-    if (this.mode === "insert") { rows.push(...this.payload); return this.shape(this.payload); }
+    if (this.mode === "insert") { rows.push(...this.payload.map((r) => ({ scope_id: HOUSE, ...r }))); return this.shape(this.payload); }
+    if (this.mode === "upsert") {
+      const out = this.payload.map((p) => {
+        const hit = rows.find((r) => this.conflict.every((k) => (k === "id" ? r.id === p.id : r[k] === p[k])));
+        if (hit) { const { id: _id, created_at: _c, ...rest } = p; void _id; void _c; return Object.assign(hit, rest); }
+        const row = { scope_id: HOUSE, status: "open", ...p };
+        rows.push(row);
+        return row;
+      });
+      return this.shape(out);
+    }
     const hit = rows.filter((r) => this.filters.every((f) => f(r)));
     if (this.mode === "update") { hit.forEach((r) => Object.assign(r, this.patch)); return this.shape(hit); }
     if (this.mode === "delete") { store[this.table] = rows.filter((r) => !hit.includes(r)); return this.shape(hit); }
@@ -204,10 +251,16 @@ export const supabase = {
     updateUser: async () => ({ error: null }),
   },
   from: (t: string) => new Query(t),
-  rpc: async (name: string) => ({ data: RPC[name] ?? null, error: null }),
+  rpc: async (name: string, args?: Record<string, unknown>) => (name === "kitchen_apply" ? { data: kitchenApply(args as unknown as KitchenArgs), error: null } : { data: RPC[name] ?? null, error: null }),
   functions: {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
+      if (name === "kitchen" && opts?.body?.action === "alternatives") return { data: { from: "chicken", per_label: "100 g", ai: true, options: [
+        { food_key: "paneer", name: "Paneer", amount_label: "140 g", at_home: false, reason: "Same protein, works in a masala gravy" },
+        { food_key: "egg", name: "Egg, whole", amount_label: "4 eggs", at_home: false, reason: "Cheapest protein; make an egg curry" },
+        { food_key: "chana_dal", name: "Chana dal (senaga pappu)", amount_label: "150 g", at_home: false, reason: "Vegetarian, more fibre" },
+      ] }, error: null };
+      if (name === "kitchen" && opts?.body?.action === "swap") return { data: { days: 2, places: 2, to: "Paneer" }, error: null };
       if (name === "context" && opts?.body?.action === "ask") return { data: { confirmed: ["At the office today: 8 hours 23 minutes.", "Gym visits today: 1, 1 hour 5 minutes in total.", "Steps: 8,070.", "Meals logged: 2."], interpretation: "A full workday and a gym session. A light, protein-rich dinner will help you recover.", range: { label: "today" } }, error: null };
       return { data: null, error: new Error("Not available in the design preview") };
     },

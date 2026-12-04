@@ -50,6 +50,19 @@ sequenceDiagram
 | Lab flags | Deterministic rules (`core/safety.ts`) combined with the report's own reference range; the AI's severity can only raise a flag, never lower it |
 | Food photo estimates | AI estimate, always reviewed by the person before saving |
 | Report summaries, plans' rationale, coaching notes | AI-generated and labelled as such |
+| Grocery quantities | Calculated from the ready meal plans minus kitchen stock (`core/grocery.ts`); recipe conversions such as rotis → atta are marked "est." |
+| Ingredient alternatives | Candidates filtered in code by everyone's diet and allergies, amounts matched on protein; the AI only orders them and gives a short reason |
+| Budget | Only from prices you typed in after shopping; shown with "prices known for N of M" |
+
+## Grocery and kitchen
+
+- **The list is never stored.** It is worked out each time (on the phone, in the assistant and on Alexa, by the same `buildList`) from the newest ready plan for each day, the household's kitchen stock and your choices. So it can't hold duplicates, follows plan changes immediately, and your own added items are never dropped.
+- **Stock is shared by the household** (`pantry_items`, scoped by `kitchen_scope()`). Planned meals take stock in time order from today, so tomorrow's list already accounts for tonight's dinner.
+- **Your choices** (in the cart, unavailable, moved to the next list, a different quantity, items you added) are rows in `grocery_items`. Choices about planned ingredients expire after the dates they were made for.
+- **Nothing is bought or used up automatically.** Stock changes only through `kitchen_apply()`, after you confirm a purchase or confirm that a meal was cooked. Each confirmation has a key, so pressing twice or an offline retry counts once.
+- **Offline:** the last plans, stock and choices are kept on the phone (removed on sign-out); changes made without signal wait in a queue and are sent in order when the connection returns.
+- **Evening reminder:** a reminder of kind `grocery` builds tomorrow's list and only notifies when something needs buying ("You need to purchase 8 ingredients for your planned meals"), opening `/food/grocery?when=tomorrow`.
+- **Alexa:** "what groceries do I need", "add eggs to my grocery list", "I already have rice at home", "what ingredients do I need for dinner". Item names and counts only; no health data is spoken.
 
 ## Wearable data flow
 

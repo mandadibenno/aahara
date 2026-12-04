@@ -10,6 +10,12 @@ import type { Admin } from "../_shared/supabase.ts";
 import { answer } from "../_shared/answers.ts";
 import { habitsForDate } from "../_shared/core/habits.ts";
 import { localDate } from "../_shared/core/time.ts";
+import { parseGroceryCommand } from "../_shared/core/grocery.ts";
+import type { FoodLike } from "../_shared/core/nutrition.ts";
+import type { MealSlot } from "../_shared/core/planner.ts";
+import { addToList, groceryList, listSentence, markAtHome, mealIngredients } from "../_shared/grocery.ts";
+import { loadFoods } from "../_shared/health.ts";
+import { currentPlan } from "../_shared/plans.ts";
 
 const certCache = new Map<string, { certs: x509.X509Certificate[]; at: number }>();
 const TRUSTED_ROOT_ISSUERS = [/Amazon Root CA/i, /DigiCert/i, /Starfield/i];
@@ -103,7 +109,7 @@ serve(async (req) => {
     if (!row || Date.parse(row.expires_at) < Date.now()) return speak("That code didn't work. Get a new one in the Ojas app, under Me, Alexa.", false, "What's the six-digit code?");
     await a.from("voice_link_codes").delete().eq("code", code);
     await a.from("voice_links").upsert({ alexa_user_id: alexaUser, user_id: row.user_id, linked_at: new Date().toISOString() }, { onConflict: "alexa_user_id" });
-    return speak("Linked. You can now ask me what's for dinner, your grocery list, tomorrow's plan, or what happened today.");
+    return speak("Linked. You can now ask me what groceries you need, what's for dinner, tomorrow's plan, or say: add eggs to my grocery list.");
   }
 
   const userId = await linkedUser(a, alexaUser);
@@ -113,7 +119,7 @@ serve(async (req) => {
   if (!(await hasConsent(a, userId, "voice_assistant"))) return speak("Voice access is turned off in Ojas settings.");
 
   if (type === "LaunchRequest" || intent === "AMAZON.HelpIntent" || intent === "AMAZON.FallbackIntent") {
-    return speak("Hi! Ask me what's for dinner, your grocery list, tomorrow's plan, what happened today, or today's habits. Or say: log a glass of water.", false, "What would you like to know?");
+    return speak("Hi! Ask me what groceries you need, what's for dinner, or tomorrow's plan. Or say: add eggs to my grocery list, or, I already have rice at home.", false, "What would you like to know?");
   }
 
   const { data: prof } = await a.from("profiles").select("timezone").eq("id", userId).single();
@@ -125,10 +131,32 @@ serve(async (req) => {
     return speak(`Logged ${glasses === 1 ? "a glass" : `${glasses} glasses`} of water. Nice.`);
   }
   if (intent === "GroceryIntent") {
-    const { data: list } = await a.from("grocery_lists").select("items").contains("member_ids", [userId]).lte("start_date", today).gte("end_date", today).order("updated_at", { ascending: false }).limit(1).maybeSingle();
-    const items = ((list?.items ?? []) as { name: string; buy: string; checked?: boolean }[]).filter((i) => !i.checked);
-    if (!items.length) return speak("Your grocery list is empty, or not made yet. Open Ojas, Plan, Grocery, to create it.");
-    return speak(`You still need ${items.length} item${items.length === 1 ? "" : "s"}: ${items.slice(0, 12).map((i) => i.name.split(",")[0]).join(", ")}${items.length > 12 ? ", and more in the app" : ""}.`);
+    // Today's shop is for tomorrow's meals: the same list the app and the evening reminder show.
+    const list = await groceryList(a, userId, today, "tomorrow");
+    const open = list.lines.filter((l) => l.status !== "in_cart" && l.status !== "unavailable");
+    if (!list.days_planned.length && !list.lines.length) return speak("Tomorrow's meal plan isn't ready yet, so there's nothing to buy. It's made automatically in the evening.");
+    if (!open.length) return speak("You have everything for tomorrow's meals. Nothing to buy.");
+    return speak(`For tomorrow's meals, you need ${open.length} item${open.length === 1 ? "" : "s"}: ${listSentence(list)}.`);
+  }
+  if (intent === "AddGroceryIntent" || intent === "HaveItemIntent") {
+    const raw = String(slots.item?.value ?? "").trim();
+    if (!raw) return speak(intent === "AddGroceryIntent" ? "What should I add?" : "What do you have at home?", false, "Say, for example: eggs.");
+    const parsed = parseGroceryCommand(intent === "AddGroceryIntent" ? `add ${raw} to my grocery list` : `I have ${raw} at home`);
+    const items = parsed?.items ?? [{ name: raw, qty: null, unit: null }];
+    if (intent === "AddGroceryIntent") {
+      const added = await addToList(a, userId, items, "alexa");
+      return speak(added.length ? `Added ${added.join(", ")} to your grocery list.` : "Sorry, I couldn't add that.");
+    }
+    const { done, unknown } = await markAtHome(a, userId, items, "alexa");
+    if (!done.length) return speak(`I couldn't find ${unknown.join(", ")} in the Ojas food list. You can add it in the app, under Kitchen.`);
+    return speak(`Okay. ${done.join(", ")} ${done.length === 1 ? "is" : "are"} marked as at home, and your shopping list is updated.${unknown.length ? ` I couldn't find ${unknown.join(", ")}.` : ""}`);
+  }
+  if (intent === "MealIngredientsIntent") {
+    const word = String(slots.meal?.resolutions?.resolutionsPerAuthority?.[0]?.values?.[0]?.value?.name ?? slots.meal?.value ?? "dinner").toLowerCase();
+    const slot = (word === "snack" ? "evening" : ["breakfast", "lunch", "dinner"].includes(word) ? word : "dinner") as MealSlot;
+    const [row, foods] = await Promise.all([currentPlan(a, userId, today), loadFoods(a, [userId])]);
+    const said = mealIngredients(row?.content ?? null, slot, foods as Map<string, FoodLike>);
+    return speak(said ? `For ${word}, ${said}` : `There's no ${word} in today's plan.`);
   }
   if (intent === "DinnerIntent") {
     const { data: plan } = await a.from("meal_plans").select("content").contains("member_ids", [userId]).eq("plan_date", today).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();

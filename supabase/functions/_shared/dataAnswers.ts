@@ -1,14 +1,16 @@
-// Answers from saved data (meals, cooking steps, prep, groceries, reminders). No AI call: these work
-// when Gemini is busy or down. The matching and wording live in core/dataAnswers.ts (unit-tested).
-import { cookAnswer, groceryAnswer, matchDataQuestion, mealAnswer, prepAnswer, remindersAnswer } from "./core/dataAnswers.ts";
-import type { DataIntent, Day, GroceryLine } from "./core/dataAnswers.ts";
+// Answers from saved data (meals, cooking steps, prep, groceries, reminders) and simple kitchen commands
+// ("add eggs to my list", "I already have rice"). No AI call: these work when the AI is busy or down.
+// The matching and wording live in core/dataAnswers.ts and core/grocery.ts (unit-tested).
+import { cookAnswer, matchDataQuestion, mealAnswer, prepAnswer, remindersAnswer, shoppingAnswer } from "./core/dataAnswers.ts";
+import type { DataIntent, Day } from "./core/dataAnswers.ts";
 import { remindersOn } from "./core/briefing.ts";
-import { FOOD_INDEX } from "./core/foods-data.ts";
+import { FOODS } from "./core/foods-data.ts";
+import { alternativeCandidates, formatQty, resolveFood, substituteAmount } from "./core/grocery.ts";
 import type { FoodLike } from "./core/nutrition.ts";
-import { buyText, groceryTotals } from "./core/planner.ts";
-import type { DayPlan } from "./core/planner.ts";
 import type { ReminderSchedule } from "./core/reminders.ts";
-import { addDays, localDate, localTime, weekdayOf } from "./core/time.ts";
+import { localDate, localTime, weekdayOf, addDays } from "./core/time.ts";
+import { addToList, groceryList, markAtHome, mealIngredients } from "./grocery.ts";
+import { loadFoods } from "./health.ts";
 import { currentPlan } from "./plans.ts";
 import type { Admin } from "./supabase.ts";
 
@@ -18,47 +20,63 @@ async function planPending(a: Admin, userId: string, date: string): Promise<bool
   return (count ?? 0) > 0;
 }
 
-/** The grocery list for the next 7 days of plans: the saved list (with ticks) if there is one, else built from the plans. */
-async function groceryLines(a: Admin, userId: string, today: string): Promise<{ items: GroceryLine[] | null; range: string }> {
-  const from = addDays(today, 1), to = addDays(from, 6);
-  const [{ data: saved }, { data: plans }] = await Promise.all([
-    a.from("grocery_lists").select("items, start_date, end_date").contains("member_ids", [userId]).lte("start_date", from).gte("end_date", from)
-      .order("updated_at", { ascending: false }).limit(1).maybeSingle(),
-    a.from("meal_plans").select("plan_date, content, created_at").contains("member_ids", [userId]).gte("plan_date", from).lte("plan_date", to).eq("status", "ready")
-      .order("created_at", { ascending: false }),
-  ]);
-  const savedItems = (saved?.items ?? []) as GroceryLine[];
-  if (savedItems.length) return { items: savedItems, range: `${saved!.start_date} to ${saved!.end_date}` };
-  // Newest plan per day only.
-  const byDay = new Map<string, DayPlan>();
-  for (const p of plans ?? []) if (!byDay.has(p.plan_date)) byDay.set(p.plan_date, p.content as DayPlan);
-  if (!byDay.size) return { items: null, range: "" };
-  const keys = [...new Set([...byDay.values()].flatMap((p) => p.meals.flatMap((m) => m.dishes.flatMap((d) => d.portions.flatMap((x) => x.ingredients.map((i) => i.food_key))))))];
-  const foods = new Map<string, FoodLike>(FOOD_INDEX as Map<string, FoodLike>);
-  const missing = keys.filter((k) => !foods.has(k));
-  if (missing.length) for (const f of (await a.from("foods").select("*").in("key", missing)).data ?? []) foods.set(f.key, f as FoodLike);
-  const items = groceryTotals([...byDay.values()], foods).flatMap(({ food_key, amount }) => {
-    const f = foods.get(food_key);
-    return f ? [{ name: f.name, buy: buyText(f, amount) }] : [];
-  });
-  const days = [...byDay.keys()].sort();
-  return { items, range: days.length === 1 ? days[0] : `${days[0]} to ${days[days.length - 1]} (${days.length} days planned)` };
-}
-
 /** The person's own reminders on a day (their own phone/chat, so all kinds are listed). */
 async function remindersFor(a: Admin, userId: string, date: string) {
   const { data } = await a.from("reminders").select("title, schedule").eq("user_id", userId).eq("enabled", true);
   return remindersOn((data ?? []) as { title: string; schedule: ReminderSchedule }[], date, weekdayOf(date));
 }
 
-export async function answerIntent(a: Admin, userId: string, intent: DataIntent, tz: string, now = new Date()): Promise<string> {
+const short = (name: string) => name.split(/[,(]/)[0].trim();
+
+/** Safe stand-ins for an ingredient: they must suit every household member's diet and allergies. */
+async function swapAnswer(a: Admin, userId: string, food: string): Promise<string> {
+  const [foods, { data: hm }] = await Promise.all([
+    loadFoods(a, [userId]),
+    a.from("household_members").select("household_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  const ids = hm
+    ? ((await a.from("household_members").select("user_id").eq("household_id", hm.household_id)).data ?? []).map((m) => m.user_id)
+    : [userId];
+  const { data: people } = await a.from("profiles").select("diet_type, allergies").in("id", ids);
+  const cat = [...foods.values()].map((f) => {
+    const ref = FOODS.find((x) => x.key === f.key);
+    return { ...f, aliases: ref?.aliases ?? [], kind: ref?.kind ?? "ingredient" };
+  });
+  const from = resolveFood(food, cat);
+  if (!from) return `I couldn't find "${food}" in the food list. Open Grocery and tap the ingredient to see alternatives.`;
+  const alts = alternativeCandidates(from, cat, {
+    diets: (people ?? []).map((p) => p.diet_type), allergies: (people ?? []).flatMap((p) => (p.allergies ?? []) as string[]), limit: 4,
+  });
+  if (!alts.length) return `I couldn't find a stand-in for ${short(from.name)} that suits everyone's diet and allergies.`;
+  const per = from.unit === "pc" ? 1 : 100;
+  return `Instead of ${formatQty(per, from)} ${short(from.name).toLowerCase()}, these suit everyone's diet and allergies:\n${
+    alts.map((f) => `- ${short(f.name)}: about ${formatQty(substituteAmount(from, f, per), f)}`).join("\n")
+  }\nTo swap it in your meal plan and grocery list, open Grocery, tap ${short(from.name)} and choose Alternatives.`;
+}
+
+export async function answerIntent(a: Admin, userId: string, intent: DataIntent, tz: string, now = new Date(), source: "assistant" | "alexa" = "assistant"): Promise<string> {
   const today = localDate(now, tz);
   const dateOf = (d: Day) => (d === "today" ? today : addDays(today, 1));
   switch (intent.kind) {
-    case "grocery": {
-      const { items, range } = await groceryLines(a, userId, today);
-      return groceryAnswer(items, range);
+    case "grocery":
+      return shoppingAnswer(await groceryList(a, userId, today, intent.when), intent.when);
+    case "grocery_add": {
+      const added = await addToList(a, userId, intent.items, source);
+      return added.length ? `Added to your grocery list: ${added.join(", ")}.` : "I couldn't tell what to add. Try: add eggs to my grocery list.";
     }
+    case "pantry_have": {
+      const { done, unknown } = await markAtHome(a, userId, intent.items, source);
+      const parts: string[] = [];
+      if (done.length) parts.push(`Got it. ${done.join(", ")} ${done.length === 1 ? "is" : "are"} marked as at home, so your shopping list won't ask for ${done.length === 1 ? "it" : "them"}.`);
+      if (unknown.length) parts.push(`I couldn't find ${unknown.join(", ")} in the food list. You can add ${unknown.length === 1 ? "it" : "them"} in Kitchen.`);
+      return parts.join(" ") || "I couldn't tell what you have. Try: I already have rice at home.";
+    }
+    case "ingredients": {
+      const [row, foods] = await Promise.all([currentPlan(a, userId, dateOf(intent.day)), loadFoods(a, [userId])]);
+      return mealIngredients(row?.content ?? null, intent.slot, foods as Map<string, FoodLike>) ?? `There's no ${intent.slot.replace("_", " ")} in ${intent.day}'s plan.`;
+    }
+    case "swap":
+      return swapAnswer(a, userId, intent.food);
     case "reminders":
       return remindersAnswer(await remindersFor(a, userId, dateOf(intent.day)), intent.day, intent.day === "today" ? localTime(now, tz) : null);
     default: {

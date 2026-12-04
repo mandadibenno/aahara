@@ -22,6 +22,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (active) setState((s) => ({ ...s, session: data.session, loading: false }));
     });
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // The kitchen keeps a copy of the grocery list and stock for offline use: it leaves with you.
+      if (event === "SIGNED_OUT") for (const k of Object.keys(localStorage)) if (k.startsWith("ojas-kitchen")) localStorage.removeItem(k);
       setState((s) => ({ session, loading: false, recovering: event === "PASSWORD_RECOVERY" ? true : s.recovering && event !== "USER_UPDATED" }));
     });
     return () => {

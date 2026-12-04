@@ -38,6 +38,7 @@ function usePrefetchTabs() {
 const Onboarding = lazy(() => import("./pages/Onboarding.tsx").then((m) => ({ default: m.Onboarding })));
 const PlanPage = lazy(() => loadPlan().then((m) => ({ default: m.PlanPage })));
 const Grocery = lazy(() => import("./pages/Grocery.tsx").then((m) => ({ default: m.Grocery })));
+const Kitchen = lazy(() => import("./pages/Kitchen.tsx").then((m) => ({ default: m.Kitchen })));
 const LogPage = lazy(() => loadLog().then((m) => ({ default: m.LogPage })));
 const Progress = lazy(() => import("./pages/Progress.tsx").then((m) => ({ default: m.Progress })));
 const ActivityPage = lazy(() => loadActivity().then((m) => ({ default: m.ActivityPage })));
@@ -111,6 +112,7 @@ function SignedIn() {
           <Route path="food/plan/:date" element={<PlanPage />} />
           <Route path="food/log" element={<LogPage />} />
           <Route path="food/grocery" element={<Grocery />} />
+          <Route path="food/kitchen" element={<Kitchen />} />
           {/* Ask Ojas */}
           <Route path="ask" element={<Assistant />} />
           {/* Move & recover */}

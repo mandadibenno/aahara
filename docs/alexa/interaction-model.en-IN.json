@@ -3,63 +3,244 @@
     "languageModel": {
       "invocationName": "ojas",
       "intents": [
-        { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": [] },
-        { "name": "AMAZON.FallbackIntent", "samples": [] },
-        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
         {
           "name": "LinkAccountIntent",
-          "slots": [{ "name": "code", "type": "AMAZON.NUMBER" }],
-          "samples": ["link code {code}", "link my account with code {code}", "my code is {code}", "connect code {code}"]
+          "slots": [
+            {
+              "name": "code",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "link code {code}",
+            "link my account with code {code}",
+            "my code is {code}",
+            "connect code {code}"
+          ]
         },
         {
           "name": "TodayIntent",
-          "samples": ["what happened today", "give me today's activity summary", "summarise my day", "how was my day", "today's summary", "what did I do today"]
+          "samples": [
+            "what happened today",
+            "give me today's activity summary",
+            "summarise my day",
+            "how was my day",
+            "today's summary",
+            "what did I do today"
+          ]
         },
         {
           "name": "WeekIntent",
-          "samples": ["how was my week", "give me my weekly summary", "summarise my week", "what happened this week"]
+          "samples": [
+            "how was my week",
+            "give me my weekly summary",
+            "summarise my week",
+            "what happened this week"
+          ]
         },
         {
           "name": "OfficeTodayIntent",
-          "samples": ["how much time did I spend at the office today", "how long was I at work today", "how long was I at the office"]
+          "samples": [
+            "how much time did I spend at the office today",
+            "how long was I at work today",
+            "how long was I at the office"
+          ]
         },
         {
           "name": "OfficeTimeIntent",
-          "samples": ["how much time did I spend at the office this week", "how long was I at work this week", "office hours this week"]
+          "samples": [
+            "how much time did I spend at the office this week",
+            "how long was I at work this week",
+            "office hours this week"
+          ]
         },
         {
           "name": "GymVisitsIntent",
-          "samples": ["how many times did I visit the gym this week", "how many gym visits this week", "how often did I go to the gym", "my gym visits"]
+          "samples": [
+            "how many times did I visit the gym this week",
+            "how many gym visits this week",
+            "how often did I go to the gym",
+            "my gym visits"
+          ]
         },
         {
           "name": "TomorrowPlanIntent",
-          "samples": ["what is my plan for tomorrow", "what's tomorrow's meal plan", "what am I eating tomorrow", "tomorrow's plan"]
+          "samples": [
+            "what is my plan for tomorrow",
+            "what's tomorrow's meal plan",
+            "what am I eating tomorrow",
+            "tomorrow's plan",
+            "for tomorrow's meal plan",
+            "tomorrow's meal plan",
+            "what are tomorrow's meals"
+          ]
         },
         {
           "name": "WellnessIntent",
-          "samples": ["summarise our weekly wellness activities", "how are our habits this week", "wellness summary", "how did our rituals go this week"]
+          "samples": [
+            "summarise our weekly wellness activities",
+            "how are our habits this week",
+            "wellness summary",
+            "how did our rituals go this week"
+          ]
         },
         {
           "name": "DinnerIntent",
-          "samples": ["what's for dinner", "what is tonight's dinner", "what should we cook tonight", "dinner plan"]
+          "samples": [
+            "what's for dinner",
+            "what is tonight's dinner",
+            "what should we cook tonight",
+            "dinner plan"
+          ]
         },
         {
           "name": "GroceryIntent",
-          "samples": ["what's on my grocery list", "what do I need to buy", "read my grocery list", "what groceries do we need"]
+          "samples": [
+            "what's on my grocery list",
+            "what do I need to buy",
+            "read my grocery list",
+            "what groceries do we need",
+            "what groceries do I need to buy today",
+            "what groceries do I need",
+            "what do I need to buy today",
+            "what should I buy today",
+            "what groceries do we need for tomorrow",
+            "read my shopping list",
+            "what's on my shopping list"
+          ]
         },
         {
           "name": "HabitsIntent",
-          "samples": ["what are today's habits", "what are my habits today", "today's three habits", "what are today's rituals"]
+          "samples": [
+            "what are today's habits",
+            "what are my habits today",
+            "today's three habits",
+            "what are today's rituals"
+          ]
         },
         {
           "name": "LogWaterIntent",
-          "slots": [{ "name": "count", "type": "AMAZON.NUMBER" }],
-          "samples": ["log a glass of water", "I drank a glass of water", "log {count} glasses of water", "I drank {count} glasses of water", "add water"]
+          "slots": [
+            {
+              "name": "count",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "log a glass of water",
+            "I drank a glass of water",
+            "log {count} glasses of water",
+            "I drank {count} glasses of water",
+            "add water"
+          ]
+        },
+        {
+          "name": "AddGroceryIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "add {item} to my grocery list",
+            "add {item} to the grocery list",
+            "add {item} to my shopping list",
+            "put {item} on my grocery list",
+            "to add {item} to my grocery list"
+          ]
+        },
+        {
+          "name": "HaveItemIntent",
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "I already have {item} at home",
+            "I have {item} at home",
+            "we already have {item} at home",
+            "we have {item} at home",
+            "that I already have {item} at home",
+            "that I have {item} at home",
+            "mark {item} as available"
+          ]
+        },
+        {
+          "name": "MealIngredientsIntent",
+          "slots": [
+            {
+              "name": "meal",
+              "type": "MealType"
+            }
+          ],
+          "samples": [
+            "what ingredients I need for {meal}",
+            "what ingredients do I need for {meal}",
+            "what ingredients are needed for {meal}",
+            "what do I need for {meal}",
+            "what ingredients I need for {meal} tonight"
+          ]
         }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "MealType",
+          "values": [
+            {
+              "name": {
+                "value": "breakfast",
+                "synonyms": []
+              }
+            },
+            {
+              "name": {
+                "value": "lunch",
+                "synonyms": []
+              }
+            },
+            {
+              "name": {
+                "value": "dinner",
+                "synonyms": [
+                  "supper",
+                  "tonight's dinner"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "snack",
+                "synonyms": [
+                  "evening snack"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   }
 }

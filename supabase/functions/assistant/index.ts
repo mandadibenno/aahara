@@ -13,6 +13,9 @@ import { requireConsent, requireUser } from "../_shared/supabase.ts";
 import { contextText, memberContext } from "../_shared/health.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { addDays, localDate, localTime } from "../_shared/core/time.ts";
+import { FOODS } from "../_shared/core/foods-data.ts";
+import { formatQty } from "../_shared/core/grocery.ts";
+import { groceryList, kitchenScope } from "../_shared/grocery.ts";
 
 const ASSISTANT_SYSTEM =
   `You are Ojas, a personal nutrition, fitness and health assistant in India. You know the user's profile, targets, lab results, meal plans and remembered preferences (given below). Answer like a knowledgeable, friendly dietitian and coach.
@@ -24,8 +27,29 @@ const ASSISTANT_SYSTEM =
 - If the user mentions symptoms such as chest pain, fainting, severe breathlessness, very high or low blood sugar, thoughts of self-harm, or disordered eating, put safety first and direct them to medical help.
 - Never advise changing prescribed medicines or doses.
 - When the user shares a lasting preference, routine, dislike, goal or feedback on plans, call the remember tool after writing your reply. Do not remember one-off details, and never remember something the user asks you to forget.
+- Kitchen and groceries: you can see what's at home and the week's shopping list. For "what can I cook with what's at home", suggest dishes that mostly use what's there (expiring items first) and say what's missing. For a cheaper list, suggest specific swaps of listed ingredients and say they can apply a swap in Grocery (tap the item, then Alternatives). You cannot change the list, stock or plan yourself: never say you did. Quantities on the list are calculated from the plan; prices are only the ones they entered, so never invent prices.
 
 ${SAFETY_RULES}`;
+
+/** What's at home and still to buy this week, so the assistant can help with cooking and shopping questions. */
+async function kitchenContext(a: Admin, userId: string, today: string): Promise<string> {
+  const scope = await kitchenScope(a, userId);
+  const [{ data: pantry }, week] = await Promise.all([
+    a.from("pantry_items").select("name, quantity, unit, expires_on, food_key").eq("scope_id", scope).limit(80),
+    groceryList(a, userId, today, "week"),
+  ]);
+  const foods = new Map(FOODS.map((f) => [f.key, f]));
+  const home = (pantry ?? []).filter((p) => p.quantity == null || Number(p.quantity) > 0).map((p) => {
+    const f = p.food_key ? foods.get(p.food_key) : undefined;
+    const q = p.quantity == null ? "" : ` ${f ? formatQty(Number(p.quantity), f) : `${p.quantity} ${p.unit}`}`;
+    return `${p.name.split(/[,(]/)[0].trim()}${q}${p.expires_on ? ` (use by ${p.expires_on})` : ""}`;
+  });
+  const buy = week.lines.filter((l) => l.status !== "in_cart").map((l) => `${l.name.split(/[,(]/)[0].trim()}${l.buy_label ? ` ${l.buy_label}` : ""}${l.price_per_unit != null ? ` (last paid ₹${l.price_per_unit}/${l.unit === "pc" ? "pc" : l.unit === "ml" ? "L" : "kg"})` : ""}`);
+  return [
+    `At home (kitchen stock): ${home.join(", ") || "nothing recorded"}.`,
+    `Still to buy for the next 7 days of plans: ${buy.join(", ") || "nothing"}.${week.budget ? ` Estimated ₹${week.budget.amount} for the ${week.budget.priced} items with a known price.` : ""}`,
+  ].join("\n");
+}
 
 const rememberTool: Anthropic.Beta.BetaTool = {
   name: "remember",
@@ -108,6 +132,7 @@ serve(async (req) => {
     planFor(today),
     planFor(addDays(today, 1)),
   ]);
+  const kitchen = await kitchenContext(a, user.id, today).catch(() => "");
   const meals = (p: { content: { meals?: { time: string; title: string }[] } }) => (p.content.meals ?? []).map((m) => `${m.time} ${m.title}`).join("; ");
   const context = [
     `Now: ${today} ${localTime(now, tz)} (${tz}).`,
@@ -118,7 +143,8 @@ serve(async (req) => {
     }.`,
     plan?.content ? `Today's plan: ${meals(plan)}.` : "No plan for today.",
     nextPlan?.content ? `Tomorrow's plan: ${meals(nextPlan)}.` : "No plan for tomorrow yet.",
-  ].join("\n");
+    kitchen,
+  ].filter(Boolean).join("\n");
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     ...(history ?? []).reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),

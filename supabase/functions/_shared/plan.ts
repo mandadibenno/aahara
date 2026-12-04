@@ -78,6 +78,23 @@ export interface PlanRequest {
   availableIngredients?: string | null;
 }
 
+/** What's recorded in the kitchen (soonest to expire first), so plans use what's at home before buying more. */
+async function kitchenStockText(a: Admin, userId: string, date: string): Promise<string> {
+  try {
+    const { data: scope } = await a.rpc("kitchen_scope", { p_user: userId });
+    if (!scope) return "";
+    const { data } = await a.from("pantry_items").select("food_key, name, quantity, expires_on").eq("scope_id", scope)
+      .not("food_key", "is", null).order("expires_on", { ascending: true, nullsFirst: false }).limit(40);
+    const rows = (data ?? []).filter((p) => p.quantity == null || Number(p.quantity) > 0);
+    if (!rows.length) return "";
+    const item = (p: { food_key: string; name: string; quantity: number | null; expires_on: string | null }) =>
+      `${p.name.split(/[,(]/)[0].trim()} [${p.food_key}]${p.quantity != null ? ` ${Math.round(Number(p.quantity))}` : ""}${p.expires_on && p.expires_on <= date ? " (use today)" : p.expires_on ? ` (use by ${p.expires_on})` : ""}`;
+    return `Kitchen stock (use these first where they fit, especially items to use soon; food_key in brackets, amount in the food's unit): ${rows.map(item).join(", ")}.`;
+  } catch {
+    return "";
+  }
+}
+
 export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ planId: string; members: string[]; warnings: string[] }> {
   // Only people who consented to AI processing and finished onboarding are planned for.
   const eligible: string[] = [];
@@ -100,6 +117,7 @@ export async function generateDayPlan(a: Admin, req: PlanRequest): Promise<{ pla
     custom.length ? `Custom foods (per 100 g unless "pc"): ${custom.map((f) => `${f.key} | ${f.name} | P ${f.protein_g} C ${f.carbs_g} F ${f.fat_g} fibre ${f.fibre_g} | ${f.unit}`).join("; ")}` : "",
     req.notes ? `Requests from the household: ${req.notes.slice(0, 600)}` : "",
     req.availableIngredients ? `Ingredients at home to use up: ${req.availableIngredients.slice(0, 600)}` : "",
+    await kitchenStockText(a, eligible[0], req.date),
   ].filter(Boolean).join("\n\n");
 
   const { data, model } = await structured({
