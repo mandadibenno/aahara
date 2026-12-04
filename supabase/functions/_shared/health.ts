@@ -2,6 +2,7 @@
 // wearable-blended and adaptive), weight trend, intake, activity, sleep,
 // labs, conditions, medicines and remembered preferences.
 import { adaptiveTdee, blendWearableTdee, calorieTarget, CALORIE_FLOORS, estimateBmr, formulaTdee, macroTargets } from "./core/energy.ts";
+import type { LifeStage } from "./core/energy.ts";
 import type { ActivityLevel, AdaptiveResult, BmrEstimate, CalorieTarget, GoalType, MacroTargets, Sex } from "./core/energy.ts";
 import { bmi, detectPlateau, trendSeries, weeklyRate } from "./core/weight.ts";
 import type { TrendPoint } from "./core/weight.ts";
@@ -37,6 +38,24 @@ export interface Profile {
   scale_bmr: number | null;
   scale_body_water_kg: number | null;
   onboarded_at: string | null;
+  language: Language;
+  life_stage: LifeStage;
+  health_focus: string[];
+  sleep_quality: "good" | "fair" | "poor" | null;
+  stress_level: "low" | "medium" | "high" | null;
+  smoking: "never" | "former" | "current" | null;
+  alcohol: "none" | "occasional" | "weekly" | "daily" | null;
+  work_pattern: "day" | "shift" | "home" | "student" | "retired" | "other" | null;
+}
+
+export type Language = "en" | "hi" | "te";
+export const LANGUAGE_NAMES: Record<Language, string> = { en: "English", hi: "Hindi", te: "Telugu" };
+
+/** An instruction for AI-written text in the person's language. Empty for English. */
+export function languageInstruction(lang: Language | null | undefined): string {
+  if (!lang || lang === "en") return "";
+  return `Write everything you say to this person in ${LANGUAGE_NAMES[lang]} (${lang === "hi" ? "Devanagari" : "Telugu"} script), in simple everyday words. Keep food names as people commonly say them, and keep numbers and units as digits.
+`;
 }
 
 export async function loadProfile(a: Admin, userId: string): Promise<Profile> {
@@ -50,6 +69,9 @@ export async function loadProfile(a: Admin, userId: string): Promise<Profile> {
     sleep_time: String(data.sleep_time).slice(0, 5),
     work_start: data.work_start ? String(data.work_start).slice(0, 5) : null,
     work_end: data.work_end ? String(data.work_end).slice(0, 5) : null,
+    language: data.language ?? "en",
+    life_stage: data.life_stage ?? "none",
+    health_focus: data.health_focus ?? [],
   } as Profile;
 }
 
@@ -136,7 +158,9 @@ export async function computeTargets(a: Admin, userId: string, date: string, per
     trendEndKg: inWindow[inWindow.length - 1]?.trend ?? trendKg,
     prior: withWearable,
   });
-  const used = adaptive.confidence > 0 ? adaptive.tdee : withWearable;
+  // In pregnancy and while breastfeeding, weight change is not a sign of energy balance.
+  const pregnancy = p.life_stage === "pregnant" || p.life_stage === "breastfeeding";
+  const used = adaptive.confidence > 0 && !pregnancy ? adaptive.tdee : withWearable;
 
   const goalType: GoalType = goal?.goal_type ?? "maintain";
   const calorie = calorieTarget({
@@ -146,9 +170,10 @@ export async function computeTargets(a: Admin, userId: string, date: string, per
     tdee: used,
     goal: goalType,
     preferredRateKgPerWeek: goal?.preferred_rate_kg_week,
+    lifeStage: p.life_stage,
   });
   let targets = macroTargets({ kcal: calorie.kcal, weightKg: trendKg, targetWeightKg: goal?.target_weight_kg ?? trendKg, sex: p.sex });
-  let source: TargetsResult["source"] = adaptive.confidence > 0 ? "adaptive" : "formula";
+  let source: TargetsResult["source"] = adaptive.confidence > 0 && !pregnancy ? "adaptive" : "formula";
 
   const { data: manual } = await a.from("nutrition_targets").select("*").eq("user_id", userId).eq("source", "manual")
     .lte("effective_date", date).order("effective_date", { ascending: false }).limit(1).maybeSingle();
@@ -276,6 +301,11 @@ export function contextText(m: MemberContext): string {
     `Daily targets (calculated): ${t.targets.kcal} kcal, protein ${t.targets.protein_g} g, carbs ~${t.targets.carbs_g} g, fat ~${t.targets.fat_g} g, fibre ${t.targets.fibre_g}+ g, water ${t.targets.water_ml} ml. Never plan below ${t.floor} kcal.`,
     `Diet: ${p.diet_type ?? "not given"}. Allergies: ${p.allergies.join(", ") || "none reported"}. Likes: ${p.likes.join(", ") || "-"}. Dislikes: ${p.dislikes.join(", ") || "-"}.`,
     `Routine: wake ${p.wake_time}, sleep ${p.sleep_time}${p.work_start ? `, work ${p.work_start}-${p.work_end}` : ""}${p.lunch_at_work ? ", lunch is a packed lunchbox" : ""}.`,
+    p.life_stage === "pregnant"
+      ? "PREGNANT: no calorie deficit; food safety first (eggs, meat and fish fully cooked; no seer/king mackerel or other high-mercury fish; no unripe papaya; at most 2 cups of tea or coffee a day)."
+      : p.life_stage === "breastfeeding" ? "BREASTFEEDING: no calorie deficit; regular meals and plenty of fluids; at most 2 cups of tea or coffee a day." : "",
+    p.health_focus.length ? `What they want help with most: ${p.health_focus.map((x) => FOCUS_LABELS[x] ?? x).join(", ")}.` : "",
+    lifestyleText(p),
     p.cooking_notes ? `Cooking: ${p.cooking_notes}` : "",
     p.budget_notes ? `Budget: ${p.budget_notes}` : "",
     p.cuisine_notes ? `Cuisine: ${p.cuisine_notes}` : "",
@@ -290,6 +320,28 @@ export function contextText(m: MemberContext): string {
     m.recentDishes.length ? `Dishes planned in the last 7 days (vary from these): ${m.recentDishes.join(", ")}.` : "",
   ];
   return lines.filter(Boolean).join("\n");
+}
+
+/** A prefix for AI notes about weight: no weight-loss advice in pregnancy or while breastfeeding. */
+export const LIFE_NOTE = (p: Pick<Profile, "life_stage">): string =>
+  p.life_stage === "none" ? "" : `This person is ${p.life_stage}. Do not suggest weight loss, deficits or cutting food; focus on regular meals, protein, fluids and activity their doctor allows.
+`;
+
+export const FOCUS_LABELS: Record<string, string> = {
+  weight: "weight", blood_sugar: "blood sugar", heart: "heart health", energy: "energy",
+  sleep: "sleep", fitness: "fitness", digestion: "digestion", stress: "stress",
+};
+
+/** Self-reported lifestyle, as one line of context. Empty when nothing was answered. */
+export function lifestyleText(p: Pick<Profile, "work_pattern" | "sleep_quality" | "stress_level" | "smoking" | "alcohol">): string {
+  const parts = [
+    p.work_pattern ? `work: ${p.work_pattern === "shift" ? "shift work (meal times vary)" : p.work_pattern}` : "",
+    p.sleep_quality ? `sleep quality: ${p.sleep_quality}` : "",
+    p.stress_level ? `stress: ${p.stress_level}` : "",
+    p.smoking ? `smoking: ${p.smoking}` : "",
+    p.alcohol ? `alcohol: ${p.alcohol}` : "",
+  ].filter(Boolean);
+  return parts.length ? `Lifestyle (self-reported): ${parts.join(", ")}.` : "";
 }
 
 /** Reference foods (from code) plus custom foods of the given people. */

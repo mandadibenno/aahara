@@ -23,8 +23,8 @@ Each phase ends with the app working, tests passing and a commit. Status is upda
 |---|---|---|---|
 | 0 | Audit, research, backup | `00-audit.md`, `01-research.md`, this plan, archive branch | ✅ Done |
 | 1 | Foundation clean-up + design system + new navigation | Remove camera, places, automations and Voice Monkey from the app; new tokens, typography, components, light and dark themes; new shell and IA; Alexa settings page | ✅ Done (Today priorities engine, Health overview, Me, Alexa pages; old addresses redirect) |
-| 2 | AI benchmark and provider architecture | Measured Claude vs Gemini comparison on your data types; capability-based routing (fast / vision / reasoning); tool layer; safety and urgency module | Next |
-| 3 | Profiles and onboarding | Guided onboarding (goals, lifestyle, allergies, conditions, medications, sleep, language); adaptive Today | |
+| 2 | AI benchmark and provider architecture | Measured Claude vs Gemini comparison on your data types; capability-based routing (fast / vision / reasoning); tool layer; safety and urgency module | Waiting for AI keys on staging |
+| 3 | Profiles and onboarding | Guided onboarding (goals, lifestyle, allergies, conditions, medications, sleep, language); adaptive Today | ✅ Done (health profile with focus, language, life stage, lifestyle, conditions with food-rule preview, medicines with reminders; Health profile screen; pregnancy pauses deficits; Today nudges for wind-down, missing HbA1c and unfinished profile; health food rules from labs and conditions) |
 | 4 | Unified daily logs | Vitals (BP, glucose, HR, SpO2, temperature), symptoms, mood/stress, digestion, cycle, notes; source labels; edit, filter and export | |
 | 5 | Nutrition, food logging, weight | Barcode (Open Food Facts), label scan, search, recipes, regenerate one meal, weekly plans, budget; weight journey with BMR/TDEE and milestones | |
 | 6 | Records intelligence and lifetime memory | Async report jobs with progress; confirm unclear values; history comparison; timeline; natural-language search with citations; doctor-ready summary | |

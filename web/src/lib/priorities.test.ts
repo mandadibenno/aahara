@@ -38,4 +38,16 @@ describe("Today priorities", () => {
     expect(priorities({ ...base, now: "10:00", nextMeal: { slot: "lunch", title: "Dal rice", time: "13:30" }, waterMl: 2500 })).toEqual([]);
     expect(priorities({ ...base, now: "12:45", nextMeal: { slot: "lunch", title: "Dal rice", time: "13:30" } })[0].key).toBe("meal");
   });
+
+  it("adapts to the health profile: wind-down, missing results and an unfinished profile", () => {
+    const eve = { ...base, part: "evening" as const, now: "21:45", sleep: "22:30", waterMl: 2500 };
+    expect(priorities({ ...eve, sleepFocus: true }).map((p) => p.key)).toEqual(["winddown"]);
+    expect(priorities({ ...eve, sleepFocus: true })[0].detail).toMatch(/In 45 minutes/);
+    expect(priorities({ ...eve, now: "20:00", sleepFocus: true })).toEqual([]);
+    expect(priorities({ ...eve, sleepFocus: false })).toEqual([]);
+    expect(priorities({ ...eve, now: "23:50", sleep: "00:15", part: "night", sleepFocus: true }).map((p) => p.key)).toEqual(["winddown"]);
+    expect(priorities({ ...base, labMissing: { label: "HbA1c", monthsAgo: 8 } })[0]).toMatchObject({ key: "lab", detail: "The last one in Ojas is 8 months old" });
+    expect(priorities({ ...base, profileIncomplete: true }).map((p) => p.key)).toEqual(["profile"]);
+    expect(priorities({ ...base, part: "night", now: "23:00", profileIncomplete: true, labMissing: { label: "HbA1c", monthsAgo: null } })).toEqual([]);
+  });
 });

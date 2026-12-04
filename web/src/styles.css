@@ -1010,3 +1010,12 @@ a.tile:active, .card.pressable:active { transform: scale(0.98); }
   .mascot .m-body, .m-blink, .m-zzz text, .m-sparks path, .play-art svg, .match-card, .match-trophy, .mascot-say { animation: none !important; }
   .match-card.done { opacity: 0.18; }
 }
+
+/* Toggle chips (multi-select pickers in the health profile) */
+.pick { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: border-color 160ms, background 160ms; }
+.pick[aria-pressed="true"] { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary); }
+.pick:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* A solid action bar that stays above the bottom navigation (no blur, per the design system). */
+.sticky-actions { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 5; display: flex; gap: 8px; padding: 10px; margin: 0 -10px; border-radius: 20px; background: var(--bg); border: 1px solid var(--border); }
+.onboarding .sticky-actions { bottom: calc(12px + env(safe-area-inset-bottom)); }

@@ -50,6 +50,7 @@ const Household = lazy(() => import("./pages/Household.tsx").then((m) => ({ defa
 const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ default: m.SettingsPage })));
 const Me = lazy(() => loadMe().then((m) => ({ default: m.Me })));
 const Health = lazy(() => loadHealth().then((m) => ({ default: m.Health })));
+const HealthProfile = lazy(() => import("./pages/HealthProfile.tsx").then((m) => ({ default: m.HealthProfile })));
 const Alexa = lazy(() => import("./pages/Alexa.tsx").then((m) => ({ default: m.Alexa })));
 const Wellness = lazy(() => loadWellness().then((m) => ({ default: m.Wellness })));
 const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
@@ -126,6 +127,7 @@ function SignedIn() {
           <Route path="health/weight" element={<Progress />} />
           {/* Me */}
           <Route path="me" element={<Me />} />
+          <Route path="me/health-profile" element={<HealthProfile />} />
           <Route path="me/family" element={<Household />} />
           <Route path="me/reminders" element={<Reminders />} />
           <Route path="me/alexa" element={<Alexa />} />

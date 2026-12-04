@@ -3,7 +3,7 @@
 // may suggest preferences to remember (which the person can review).
 import { z } from "zod";
 import { checkBudget, SAFETY_RULES, structured } from "./ai.ts";
-import { computeTargets, dailyIntake, loadProfile, weightSeries } from "./health.ts";
+import { computeTargets, dailyIntake, languageInstruction, LIFE_NOTE, loadProfile, weightSeries } from "./health.ts";
 import { addDays } from "./core/time.ts";
 import { detectPlateau, weeklyRate } from "./core/weight.ts";
 import type { Admin } from "./supabase.ts";
@@ -87,7 +87,7 @@ export async function dailySummary(a: Admin, userId: string, date: string): Prom
     task: "daily_summary",
     billTo: [userId],
     system: COACH_SYSTEM,
-    content: `Write ${profile.display_name || "this person"}'s note for ${date}.\nTargets: ${JSON.stringify(targets.targets)} (floor ${targets.floor} kcal); steps target ${profile.steps_target}.\nWeight trend ${targets.weight.trendKg} kg, rate ${targets.weight.ratePerWeek ?? "n/a"} kg/week${targets.weight.plateau ? ", plateau" : ""}.\nToday's metrics: ${JSON.stringify(metrics)}`,
+    content: `${languageInstruction(profile.language)}${LIFE_NOTE(profile)}Write ${profile.display_name || "this person"}'s note for ${date}.\nTargets: ${JSON.stringify(targets.targets)} (floor ${targets.floor} kcal); steps target ${profile.steps_target}.\nWeight trend ${targets.weight.trendKg} kg, rate ${targets.weight.ratePerWeek ?? "n/a"} kg/week${targets.weight.plateau ? ", plateau" : ""}.\nToday's metrics: ${JSON.stringify(metrics)}`,
     schema: DailySchema,
     effort: "low",
     maxTokens: 4000,
@@ -139,7 +139,7 @@ export async function weeklyReport(a: Admin, userId: string, weekStart: string):
     task: "weekly_report",
     billTo: [userId],
     system: COACH_SYSTEM,
-    content: `Write ${profile.display_name || "this person"}'s weekly progress report. If a plateau is detected or progress is slower than 0.25 kg/week while losing, suggest one or two sustainable adjustments (more steps, protein, fewer refined carbs or liquid calories), never a crash diet.\nGoal: ${targets.goal ? `${targets.goal.goal_type} to ${targets.goal.target_weight_kg} kg` : "none"}.\nMetrics: ${JSON.stringify(metrics)}`,
+    content: `${languageInstruction(profile.language)}${LIFE_NOTE(profile)}Write ${profile.display_name || "this person"}'s weekly progress report. If a plateau is detected or progress is slower than 0.25 kg/week while losing, suggest one or two sustainable adjustments (more steps, protein, fewer refined carbs or liquid calories), never a crash diet.\nGoal: ${targets.goal ? `${targets.goal.goal_type} to ${targets.goal.target_weight_kg} kg` : "none"}.\nMetrics: ${JSON.stringify(metrics)}`,
     schema: WeeklySchema,
     effort: "medium",
     maxTokens: 6000,

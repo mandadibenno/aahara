@@ -84,6 +84,13 @@ sequenceDiagram
 - **Swaps suit everyone at the table.** A stand-in that someone in the household should avoid or limit is not offered, and the server refuses it. Only your own rules are named; others see "doesn't suit someone's health needs at your table", and Alexa just leaves it out.
 - **Nothing about the rules is stored in the shared plan.** The plan log says only how many items a person's rules changed. Each person sees their own rules, and why, on the Health screen.
 
+## Health profile
+
+- **Fields** (`profiles`, readable only by the person): language for AI replies (English, Hindi, Telugu), life stage (pregnant, breastfeeding), up to three health focuses, work pattern, sleep quality, stress, smoking and alcohol. Conditions and medicines live in their own tables.
+- **Where they are used:** plans and the assistant get them as context; the assistant and daily and weekly notes reply in the chosen language (screens stay English); conditions drive the health food rules; medicines get reminders at the times entered.
+- **Pregnancy and breastfeeding:** no calorie deficit or surplus is ever planned, adaptive expenditure is not used (weight change is expected), the database refuses a new weight-loss goal, and AI notes are told not to suggest weight loss.
+- **Today adapts:** a wind-down nudge in the hour before bedtime for people who want better sleep or sleep badly; a prompt to add an HbA1c result when someone with diabetes has none from the last six months; and a prompt to finish the health profile for people who joined before it existed.
+
 ## Wearable data flow
 
 1. Samsung Health, the Fitbit app and the Pixel Watch app write to **Health Connect** on the phone.

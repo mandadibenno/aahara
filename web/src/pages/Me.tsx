@@ -1,6 +1,6 @@
 // You: profile, the people you care for, connected devices and voice, privacy and settings.
 import { Link } from "react-router";
-import { Bell, ChevronRight, Database, Download, LogOut, Mic, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "../components/icons.tsx";
+import { Bell, ChevronRight, Database, Download, HeartPulse, LogOut, Mic, ShieldCheck, Smartphone, Sparkles, UserRound, Users } from "../components/icons.tsx";
 import type { LucideIcon } from "../components/icons.tsx";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { useProfile, useSyncStatus } from "../lib/hooks.ts";
@@ -50,7 +50,8 @@ export function Me() {
 
       <Group title="You and your people" rows={[
         { to: "/me/settings#profile", label: "Profile and goals", sub: "Your details and goals", icon: UserRound, color: "var(--gold)" },
-        { to: "/me/family", label: "Family and sharing", sub: "Who can see what, always your choice", icon: Users, color: "var(--c-heart)" },
+        { to: "/me/health-profile", label: "Health profile", sub: profile?.health_profile_at ? "Focus, conditions, medicines, lifestyle" : "Two minutes: helps Ojas plan for you", icon: HeartPulse, color: "var(--c-heart)" },
+        { to: "/me/family", label: "Family and sharing", sub: "Who can see what, always your choice", icon: Users, color: "var(--c-mind)" },
         { to: "/me/reminders", label: "Reminders", sub: "Meals, water, medicines, routines", icon: Bell, color: "var(--accent)" },
       ]} />
 

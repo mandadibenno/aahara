@@ -11,8 +11,11 @@ import { fmt } from "../lib/format.ts";
 import type { ConsentKind, Profile, TargetsResult } from "../lib/types.ts";
 import { Alert, Button, Card, Field, Segmented, Switch, useToast } from "../components/ui.tsx";
 import { Logo, Orb } from "../components/brand.tsx";
+import { ConditionsField, FocusField, LanguageField, LifeStageField, LifestyleFields, MedicationRows } from "../components/HealthProfileFields.tsx";
+import type { Lifestyle, MedDraft } from "../components/HealthProfileFields.tsx";
+import { saveConditions, saveMedications } from "../lib/healthProfile.ts";
 
-const STEPS = ["Privacy", "About you", "Body & goal", "Routine", "Food", "Health", "Reminders", "Your targets"];
+const STEPS = ["Privacy", "About you", "Body & goal", "Routine", "Lifestyle", "Food", "Health", "Reminders", "Your targets"];
 
 const ACTIVITY = [
   { value: "sedentary", label: "Mostly sitting", sub: "Desk job, little walking" },
@@ -20,8 +23,6 @@ const ACTIVITY = [
   { value: "moderate", label: "Moderately active", sub: "Exercise 3-5 days a week or on your feet" },
   { value: "active", label: "Very active", sub: "Hard exercise most days or physical job" },
 ] as const;
-
-interface Med { name: string; dose: string; times: string }
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 30);
 
@@ -45,8 +46,14 @@ export function Onboarding() {
     plan_prep_time: "21:00", auto_plan: true,
   });
   const [conditions, setConditions] = useState<string[]>([]);
-  const [condInput, setCondInput] = useState("");
-  const [meds, setMeds] = useState<Med[]>([]);
+  const [meds, setMeds] = useState<MedDraft[]>([]);
+  const [language, setLanguage] = useState<Profile["language"]>("en");
+  const [lifeStage, setLifeStage] = useState<Profile["life_stage"]>("none");
+  const [focus, setFocus] = useState<string[]>([]);
+  const [life, setLife] = useState<Lifestyle>({ sleep_quality: null, stress_level: null, smoking: null, alcohol: null, work_pattern: null });
+  // No weight-loss or weight-gain goal during pregnancy or breastfeeding.
+  const stage = f.sex === "male" ? "none" : lifeStage;
+  const goalType = stage === "none" ? f.goal_type : "maintain";
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const [seeded, setSeeded] = useState<string | null>(null);
@@ -71,11 +78,11 @@ export function Onboarding() {
         return null;
       case 2:
         if (!(Number(f.weight) >= 30 && Number(f.weight) <= 300)) return "Enter your current weight in kg.";
-        if (f.goal_type !== "maintain" && !(Number(f.target) >= 30)) return "Enter a target weight in kg.";
-        if (f.goal_type === "lose" && Number(f.target) >= Number(f.weight)) return "For weight loss, the target should be below your current weight.";
-        if (targetCheck && !targetCheck.ok) return targetCheck.message;
+        if (goalType !== "maintain" && !(Number(f.target) >= 30)) return "Enter a target weight in kg.";
+        if (goalType === "lose" && Number(f.target) >= Number(f.weight)) return "For weight loss, the target should be below your current weight.";
+        if (goalType !== "maintain" && targetCheck && !targetCheck.ok) return targetCheck.message;
         return null;
-      case 4: return f.diet_type ? null : "Choose your diet type.";
+      case 5: return f.diet_type ? null : "Choose your diet type.";
       default: return null;
     }
   }
@@ -101,7 +108,7 @@ export function Onboarding() {
     setError(null);
     try {
       const weight = Number(f.weight);
-      const target = f.goal_type === "maintain" ? weight : Number(f.target);
+      const target = goalType === "maintain" ? weight : Number(f.target);
       const up = await supabase.from("profiles").update({
         display_name: f.display_name.trim().slice(0, 80), sex: f.sex, date_of_birth: f.date_of_birth, height_cm: Number(f.height_cm), timezone: f.timezone,
         activity_level: f.activity_level, diet_type: f.diet_type, allergies: list(f.allergies), likes: list(f.likes), dislikes: list(f.dislikes),
@@ -109,21 +116,16 @@ export function Onboarding() {
         wake_time: f.wake_time, sleep_time: f.sleep_time, work_start: f.work_start || null, work_end: f.work_end || null, lunch_at_work: f.lunch_at_work,
         steps_target: Number(f.steps_target) || 8000,
         scale_bmr: f.scale_bmr ? Number(f.scale_bmr) : null, scale_body_water_kg: f.scale_water ? Number(f.scale_water) : null,
+        language, life_stage: stage, health_focus: focus, ...life, health_profile_at: new Date().toISOString(),
       }).eq("id", uid);
       if (up.error) throw up.error;
       await supabase.from("goals").update({ active: false }).eq("user_id", uid).eq("active", true);
-      const g = await supabase.from("goals").insert({ user_id: uid, goal_type: f.goal_type, start_weight_kg: weight, target_weight_kg: target, preferred_rate_kg_week: f.goal_type === "maintain" ? null : Number(f.pace) });
+      const g = await supabase.from("goals").insert({ user_id: uid, goal_type: goalType, start_weight_kg: weight, target_weight_kg: target, preferred_rate_kg_week: goalType === "maintain" ? null : Number(f.pace) });
       if (g.error) throw g.error;
       const w = await supabase.from("weight_logs").insert({ user_id: uid, weight_kg: weight, provenance: "self_reported", note: "Starting weight" });
       if (w.error) throw w.error;
-      if (conditions.length) await supabase.from("health_conditions").insert(conditions.map((name) => ({ user_id: uid, name, provenance: "self_reported" })));
-      for (const m of meds.filter((x) => x.name.trim())) {
-        const times = m.times.split(",").map((t) => t.trim()).filter((t) => /^\d{1,2}:\d{2}$/.test(t)).map((t) => t.padStart(5, "0"));
-        const ins = await supabase.from("medications").insert({ user_id: uid, name: m.name.trim(), dose: m.dose || null, times }).select("id").single();
-        if (!ins.error && times.length) {
-          await supabase.from("reminders").insert({ user_id: uid, kind: "medication", title: `Medicine: ${m.name.trim()}`, body: m.dose ? `Take ${m.dose} as prescribed.` : "Take as prescribed.", schedule: { times }, medication_id: ins.data.id });
-        }
-      }
+      await saveConditions(uid, [], conditions);
+      await saveMedications(uid, [], meds);
       await supabase.from("user_settings").update({ plan_prep_time: f.plan_prep_time, auto_plan: f.auto_plan }).eq("user_id", uid);
       await supabase.rpc("seed_default_reminders");
       const done = await supabase.from("profiles").update({ onboarded_at: new Date().toISOString() }).eq("id", uid);
@@ -149,7 +151,7 @@ export function Onboarding() {
   const currentBmi = h > 0 && wkg > 0 ? bmi(wkg, h) : null;
 
   return (
-    <div className="stack stack-lg" style={{ maxWidth: 560, margin: "0 auto" }}>
+    <div className="stack stack-lg onboarding" style={{ maxWidth: 560, margin: "0 auto" }}>
       <div className="row between" style={{ paddingTop: 8 }}><Logo size={28} /><span className="xs muted tnum">{step + 1} / {STEPS.length}</span></div>
       <div className="stack" style={{ ["--gap" as string]: "10px" }}>
         <div className="row nowrap" style={{ ["--gap" as string]: "4px" }} aria-hidden>
@@ -195,6 +197,7 @@ export function Onboarding() {
             <Field label="Date of birth">{(id) => <input id={id} className="input" type="date" value={f.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} />}</Field>
             <Field label="Height (cm)">{(id) => <input id={id} className="input" inputMode="decimal" value={f.height_cm} onChange={(e) => set("height_cm", e.target.value)} />}</Field>
           </div>
+          <LanguageField value={language} onChange={setLanguage} />
           <Field label="Time zone">{(id) => (
             <select id={id} className="input" value={f.timezone} onChange={(e) => set("timezone", e.target.value)}>
               {(Intl.supportedValuesOf?.("timeZone") ?? ["Asia/Kolkata"]).map((tz) => <option key={tz}>{tz}</option>)}
@@ -205,19 +208,21 @@ export function Onboarding() {
 
       {step === 2 && (
         <div className="stack">
+          {f.sex !== "male" && <LifeStageField value={lifeStage} onChange={setLifeStage} />}
           <div className="grid-2">
             <Field label="Current weight (kg)">{(id) => <input id={id} className="input" inputMode="decimal" value={f.weight} onChange={(e) => set("weight", e.target.value)} />}</Field>
-            {f.goal_type !== "maintain" && <Field label="Target weight (kg)">{(id) => <input id={id} className="input" inputMode="decimal" value={f.target} onChange={(e) => set("target", e.target.value)} />}</Field>}
+            {goalType !== "maintain" && <Field label="Target weight (kg)">{(id) => <input id={id} className="input" inputMode="decimal" value={f.target} onChange={(e) => set("target", e.target.value)} />}</Field>}
           </div>
-          {currentBmi && <p className="small muted">BMI {currentBmi} ({bmiCategoryAsian(currentBmi)} by Asian cut-offs). {targetCheck?.message}</p>}
-          <Field label="Goal">{() => (
+          {currentBmi && stage === "none" && <p className="small muted">BMI {currentBmi} ({bmiCategoryAsian(currentBmi)} by Asian cut-offs). {targetCheck?.message}</p>}
+          {stage === "none" && <Field label="Goal">{() => (
             <Segmented label="Goal" value={f.goal_type} onChange={(v) => set("goal_type", v)} options={[{ value: "lose", label: "Lose weight" }, { value: "maintain", label: "Maintain" }, { value: "gain", label: "Gain" }]} />
-          )}</Field>
-          {f.goal_type === "lose" && (
+          )}</Field>}
+          {goalType === "lose" && (
             <Field label="Pace" hint="0.5 kg a week is sustainable for most people. The app never goes below a safe calorie floor.">{() => (
               <Segmented label="Pace" value={f.pace} onChange={(v) => set("pace", v)} options={[{ value: "0.25", label: "Gentle 0.25" }, { value: "0.5", label: "Steady 0.5" }, { value: "0.75", label: "Faster 0.75" }]} />
             )}</Field>
           )}
+          <FocusField value={focus} onChange={setFocus} />
           <details className="card soft">
             <summary className="bold" style={{ cursor: "pointer" }}>Have a smart scale? (optional)</summary>
             <div className="stack" style={{ marginTop: 12 }}>
@@ -253,7 +258,9 @@ export function Onboarding() {
         </div>
       )}
 
-      {step === 4 && (
+      {step === 4 && <LifestyleFields value={life} onChange={setLife} />}
+
+      {step === 5 && (
         <div className="stack">
           <Field label="Diet">{() => (
             <Segmented label="Diet" value={(f.diet_type || "") as string} onChange={(v) => set("diet_type", v as Profile["diet_type"])}
@@ -268,35 +275,15 @@ export function Onboarding() {
         </div>
       )}
 
-      {step === 5 && (
+      {step === 6 && (
         <div className="stack">
-          <p className="muted">Optional. Add conditions and prescribed medicines so plans and reminders account for them. You can upload lab reports later.</p>
-          <Field label="Health conditions">{(id) => (
-            <div className="row nowrap">
-              <input id={id} className="input" placeholder="e.g. PCOS, hypothyroidism" value={condInput} onChange={(e) => setCondInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && condInput.trim()) { e.preventDefault(); setConditions((c) => [...c, condInput.trim()]); setCondInput(""); } }} />
-              <Button type="button" variant="secondary" onClick={() => { if (condInput.trim()) { setConditions((c) => [...c, condInput.trim()]); setCondInput(""); } }}>Add</Button>
-            </div>
-          )}</Field>
-          {conditions.length > 0 && <div className="row">{conditions.map((c, i) => <button key={i} type="button" className="chip" onClick={() => setConditions((x) => x.filter((_, j) => j !== i))} aria-label={`Remove ${c}`}>{c} ×</button>)}</div>}
-          <div className="stack">
-            <span className="bold">Prescribed medicines</span>
-            {meds.map((m, i) => (
-              <div key={i} className="card soft stack">
-                <input className="input" aria-label="Medicine name" placeholder="Name" value={m.name} onChange={(e) => setMeds((x) => x.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
-                <div className="grid-2">
-                  <input className="input" aria-label="Dose" placeholder="Dose, e.g. 50 mcg" value={m.dose} onChange={(e) => setMeds((x) => x.map((y, j) => (j === i ? { ...y, dose: e.target.value } : y)))} />
-                  <input className="input" aria-label="Reminder times" placeholder="Times, e.g. 07:00, 21:00" value={m.times} onChange={(e) => setMeds((x) => x.map((y, j) => (j === i ? { ...y, times: e.target.value } : y)))} />
-                </div>
-              </div>
-            ))}
-            <Button type="button" variant="secondary" onClick={() => setMeds((x) => [...x, { name: "", dose: "", times: "" }])}>Add a medicine</Button>
-            <p className="xs muted">Ojas only reminds you on the schedule you enter. It never suggests changing medicines.</p>
-          </div>
+          <p className="muted">Optional. Conditions and prescribed medicines help plans and reminders fit you. You can upload lab reports later.</p>
+          <ConditionsField value={conditions} onChange={setConditions} />
+          <MedicationRows value={meds} onChange={setMeds} />
         </div>
       )}
 
-      {step === 6 && (
+      {step === 7 && (
         <div className="stack">
           <Card className="flat">
             <Switch checked={f.auto_plan} onChange={(v) => set("auto_plan", v)} label="Prepare tomorrow's meals every evening" description="The agent reviews your day and plans the next one in the background." />
@@ -312,7 +299,7 @@ export function Onboarding() {
         </div>
       )}
 
-      {step === 7 && targets && (
+      {step === 8 && targets && (
         <div className="stack">
           <Card className="hero stack">
             <span className="eyebrow" style={{ color: "var(--accent)" }}>Your daily target</span>
@@ -338,7 +325,7 @@ export function Onboarding() {
 
       {error && <Alert tone="bad">{error}</Alert>}
       {step < STEPS.length - 1 && (
-        <div className="row nowrap" style={{ position: "sticky", bottom: "calc(12px + env(safe-area-inset-bottom))", padding: 8, margin: "0 -8px", borderRadius: 22, background: "color-mix(in srgb, var(--bg) 85%, transparent)", backdropFilter: "blur(10px)" }}>
+        <div className="sticky-actions">
           {step > 0 && <Button variant="secondary" onClick={() => setStep((s) => s - 1)} disabled={busy}>Back</Button>}
           <Button className="grow" onClick={next} loading={busy}>{step === STEPS.length - 2 ? "Save and calculate" : "Continue"}</Button>
         </div>

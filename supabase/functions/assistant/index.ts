@@ -10,7 +10,7 @@ import type { Content, Part } from "../_shared/gemini.ts";
 import type { Effort } from "../_shared/ai.ts";
 import { corsHeaders, HttpError, readJson, serve } from "../_shared/http.ts";
 import { requireConsent, requireUser } from "../_shared/supabase.ts";
-import { contextText, memberContext } from "../_shared/health.ts";
+import { contextText, languageInstruction, memberContext } from "../_shared/health.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { addDays, localDate, localTime } from "../_shared/core/time.ts";
 import { FOODS } from "../_shared/core/foods-data.ts";
@@ -135,6 +135,7 @@ serve(async (req) => {
   const kitchen = await kitchenContext(a, user.id, today).catch(() => "");
   const meals = (p: { content: { meals?: { time: string; title: string }[] } }) => (p.content.meals ?? []).map((m) => `${m.time} ${m.title}`).join("; ");
   const context = [
+    languageInstruction(ctx.profile.language).trim(),
     `Now: ${today} ${localTime(now, tz)} (${tz}).`,
     contextText(ctx),
     `Logged today: ${

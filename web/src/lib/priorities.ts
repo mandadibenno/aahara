@@ -16,6 +16,12 @@ export interface PriorityInput {
   reminderSoon?: { title: string; at: string } | null; // at: "HH:MM", within the next hour
   daysSinceWeighIn: number | null; // null = never
   syncHoursAgo: number | null; // null = not connected
+  /** The health profile (focus, conditions, medicines, lifestyle) was never filled in. */
+  profileIncomplete?: boolean;
+  /** The person asked for help with sleep, or says they sleep badly. */
+  sleepFocus?: boolean;
+  /** A condition whose key result is missing or older than six months, e.g. HbA1c for diabetes. */
+  labMissing?: { label: string; monthsAgo: number | null } | null;
 }
 
 export interface Priority { key: string; title: string; detail: string; to: string; tone: "bad" | "warn" | "accent" | "calm"; score: number }
@@ -57,6 +63,18 @@ export function priorities(x: PriorityInput, limit = 3): Priority[] {
   }
   if (x.syncHoursAgo != null && x.syncHoursAgo >= 48) {
     out.push({ key: "sync", title: "Phone sync has paused", detail: `Last synced ${Math.floor(x.syncHoursAgo / 24)} days ago. Open Ojas Sync on your phone`, to: "/me/settings#devices", tone: "warn", score: 40 });
+  }
+  if (x.sleepFocus && x.sleep && (x.part === "evening" || x.part === "night")) {
+    const until = (toMin(x.sleep) - toMin(x.now) + 1440) % 1440;
+    if (until <= 60) {
+      out.push({ key: "winddown", title: `Bedtime at ${x.sleep}`, detail: until <= 5 ? "Time to switch off for the night" : `In ${until} minutes. A calm half hour helps you fall asleep`, to: "/move/mind", tone: "calm", score: 66 });
+    }
+  }
+  if (x.labMissing && x.part !== "night") {
+    out.push({ key: "lab", title: `Add your latest ${x.labMissing.label} result`, detail: x.labMissing.monthsAgo == null ? "No result in Ojas yet. Your plans and food rules use it" : `The last one in Ojas is ${x.labMissing.monthsAgo} months old`, to: "/health/records", tone: "calm", score: 38 });
+  }
+  if (x.profileIncomplete && x.part !== "night") {
+    out.push({ key: "profile", title: "Finish your health profile", detail: "Two minutes: focus, conditions, medicines and lifestyle, so plans fit you", to: "/me/health-profile", tone: "accent", score: 35 });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }

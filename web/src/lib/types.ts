@@ -31,6 +31,15 @@ export interface Profile {
   scale_bmr: number | null;
   scale_body_water_kg: number | null;
   onboarded_at: string | null;
+  language: "en" | "hi" | "te";
+  life_stage: "none" | "pregnant" | "breastfeeding";
+  health_focus: string[];
+  sleep_quality: "good" | "fair" | "poor" | null;
+  stress_level: "low" | "medium" | "high" | null;
+  smoking: "never" | "former" | "current" | null;
+  alcohol: "none" | "occasional" | "weekly" | "daily" | null;
+  work_pattern: "day" | "shift" | "home" | "student" | "retired" | "other" | null;
+  health_profile_at: string | null;
 }
 
 export interface Settings {

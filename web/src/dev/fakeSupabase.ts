@@ -33,7 +33,7 @@ const habits = ["hydration", "walk_after_meal", "half_plate_veg", "quiz", "logge
 const checkins = Array.from({ length: 16 }, (_, i) => ({ id: `c${i}`, user_id: ME, checkin_date: d(-[1, 1, 2, 3, 3, 4, 6, 7, 8, 9, 11, 12, 13, 15, 16, 18][i]), habit: habits[i % habits.length] }));
 
 const store: Record<string, Record<string, unknown>[]> = {
-  profiles: [{ id: ME, display_name: "Asha Rao", sex: "female", date_of_birth: "1999-04-02", height_cm: 163, timezone: "Asia/Kolkata", activity_level: "light", diet_type: "nonveg", likes: [], dislikes: [], allergies: [], wake_time: "06:30", sleep_time: "22:30", lunch_at_work: true, steps_target: 8000, onboarded_at: iso(d(-30)) }],
+  profiles: [{ id: ME, display_name: "Asha Rao", sex: "female", date_of_birth: "1999-04-02", height_cm: 163, timezone: "Asia/Kolkata", language: "en", life_stage: "none", health_focus: [], sleep_quality: null, stress_level: null, smoking: null, alcohol: null, work_pattern: null, health_profile_at: null, activity_level: "light", diet_type: "nonveg", likes: [], dislikes: [], allergies: [], wake_time: "06:30", sleep_time: "22:30", lunch_at_work: true, steps_target: 8000, onboarded_at: iso(d(-30)) }],
   user_settings: [{ user_id: ME, auto_plan: true, plan_prep_time: "21:00", daily_summary: true, weekly_report: true, quiet_start: "22:30", quiet_end: "06:30", ai_monthly_budget_usd: 15, gamification: true }],
   goals: [{ id: "g1", user_id: ME, goal_type: "lose", start_weight_kg: 86, target_weight_kg: 72, preferred_rate_kg_week: 0.5, started_on: d(-40), active: true }],
   consents: ["terms", "health_data", "ai_processing", "partner_sharing", "wearable_sync"].map((kind) => ({ user_id: ME, kind, granted: true, created_at: iso(d(-30)) })),
@@ -78,7 +78,7 @@ const store: Record<string, Record<string, unknown>[]> = {
     { id: "l2", user_id: ME, document_id: null, test_code: "hba1c", test_name: "HbA1c", value: 5.9, value_text: null, unit: "%", ref_low: null, ref_high: 5.6, ref_text: null, flag: "high", severity: "watch", collected_on: d(-30), provenance: "clinical_extracted", verified: true },
   ],
   health_conditions: [],
-  medications: [],
+  medications: [{ id: "med1", user_id: ME, name: "Thyronorm", dose: "50 mcg", frequency: "Before breakfast", times: ["07:00:00"], instructions: null, active: true, provenance: "self_reported", created_at: iso(d(-20)) }],
   ai_memories: [{ id: "m1", user_id: ME, kind: "preference", content: "Prefers ragi dosa to oats for breakfast.", source: "assistant", created_at: iso(d(-5)), active: true }],
   ai_usage: [],
   ai_conversations: [],

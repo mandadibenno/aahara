@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, ChevronRight, FileWarning, Flame, Footprints, HeartPulse, Moon, Scale, Sprout, Watch } from "../components/icons.tsx";
-import { addDays, localDate } from "@core/time.ts";
+import { addDays, daysBetween, localDate } from "@core/time.ts";
 import type { FoodLike } from "@core/nutrition.ts";
 import type { PlanMeal } from "@core/planner.ts";
 import { trendSeries } from "@core/weight.ts";
 import {
-  useDailySummary, useFoodLogs, useGoal, usePlan, useProfile, useReminders, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily, useWeights,
+  useConditions, useDailySummary, useFoodLogs, useGoal, useLatestLabDate, usePlan, useProfile, useReminders, useSleep, useSyncStatus, useTargets, useUserId, useWater, useWearableDaily, useWeights,
 } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { fmt, longDate, minutesText, relativeTime, SLOT_LABEL, todayLocal } from "../lib/format.ts";
@@ -77,6 +77,9 @@ export function Today() {
   const { data: goal } = useGoal();
   const reminders = useReminders();
   const checkins = useCheckins(addDays(today, -27));
+  const conditions = useConditions();
+  const sugarCondition = (conditions.data ?? []).some((c) => c.status !== "resolved" && /diabet/i.test(c.name));
+  const hba1c = useLatestLabDate("hba1c", sugarCondition);
   const flaggedQ = useQuery({
     queryKey: ["analysis", "flagged", uid],
     enabled: !!uid,
@@ -409,6 +412,10 @@ export function Today() {
     reminderSoon: upcoming ? { title: upcoming.title, at: localTimeOf(String(upcoming.next_fire_at), tz) } : null,
     daysSinceWeighIn: lastWeigh ? Math.floor((clock - Date.parse(lastWeigh.measured_at)) / 86_400_000) : null,
     syncHoursAgo: sync.data?.last_sync_at ? (clock - Date.parse(sync.data.last_sync_at)) / 3_600_000 : null,
+    profileIncomplete: !!profile && !profile.health_profile_at,
+    sleepFocus: !!profile && (profile.health_focus?.includes("sleep") || profile.sleep_quality === "poor"),
+    labMissing: sugarCondition && hba1c.isSuccess && (!hba1c.data || daysBetween(hba1c.data, today) > 182)
+      ? { label: "HbA1c", monthsAgo: hba1c.data ? Math.floor(daysBetween(hba1c.data, today) / 30.4) : null } : null,
   });
 
   return (

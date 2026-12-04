@@ -226,6 +226,20 @@ export function useLabResults(documentId?: string) {
   });
 }
 
+/** Date of the newest result for one test, or null. Light enough for Today. */
+export function useLatestLabDate(code: string, enabled = true) {
+  const uid = useUserId();
+  return useQuery({
+    queryKey: ["labs", uid, "latest", code],
+    enabled: !!uid && enabled,
+    queryFn: async () => {
+      const r = await supabase.from("lab_results").select("collected_on").eq("user_id", uid).eq("test_code", code).order("collected_on", { ascending: false }).limit(1);
+      if (r.error) throw r.error;
+      return (r.data?.[0]?.collected_on as string | undefined) ?? null;
+    },
+  });
+}
+
 export function useConditions() {
   const uid = useUserId();
   return useQuery({

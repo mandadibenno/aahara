@@ -95,6 +95,15 @@ describe("energy", () => {
     expect(low.kcal).toBe(1200);
     expect(low.floorApplied).toBe(true);
   });
+  it("never plans a deficit or surplus in pregnancy or while breastfeeding", () => {
+    for (const lifeStage of ["pregnant", "breastfeeding"] as const) {
+      const t = calorieTarget({ sex: "female", weightKg: 78, targetWeightKg: 58, tdee: 1973, goal: "lose", lifeStage });
+      expect(t).toMatchObject({ kcal: 1970, deficit: 0, ratePerWeekKg: 0 });
+      expect(t.notes[0]).toMatch(/Weight loss is paused/);
+      expect(calorieTarget({ sex: "female", weightKg: 50, targetWeightKg: 56, tdee: 1900, goal: "gain", lifeStage }).deficit).toBe(0);
+    }
+    expect(calorieTarget({ sex: "female", weightKg: 78, targetWeightKg: 58, tdee: 1973, goal: "lose", lifeStage: "none" }).kcal).toBe(1470);
+  });
   it("derives macro targets from a reference weight", () => {
     const m = macroTargets({ kcal: 1400, weightKg: 78, targetWeightKg: 58, sex: "female" });
     expect(m.protein_g).toBe(81);

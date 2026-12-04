@@ -126,7 +126,16 @@ export interface CalorieTargetInput {
   tdee: number;
   goal: GoalType;
   preferredRateKgPerWeek?: number | null;
+  /** Pregnant or breastfeeding: never plan a deficit (or a surplus); a doctor or dietitian sets extra needs. */
+  lifeStage?: LifeStage | null;
 }
+
+export type LifeStage = "none" | "pregnant" | "breastfeeding";
+
+export const LIFE_STAGE_NOTE: Record<Exclude<LifeStage, "none">, string> = {
+  pregnant: "Weight loss is paused during pregnancy. Ojas plans for your usual needs; ask your doctor or dietitian how much extra you need each trimester.",
+  breastfeeding: "Weight loss is paused while breastfeeding. Ojas plans for your usual needs; breastfeeding needs extra energy, so ask your doctor or dietitian how much.",
+};
 
 export interface CalorieTarget {
   kcal: number;
@@ -139,6 +148,9 @@ export interface CalorieTarget {
 export function calorieTarget(i: CalorieTargetInput): CalorieTarget {
   const notes: string[] = [];
   const floor = CALORIE_FLOORS[i.sex];
+  if (i.lifeStage === "pregnant" || i.lifeStage === "breastfeeding") {
+    return { kcal: roundTo(Math.max(i.tdee, floor), 10), deficit: 0, ratePerWeekKg: 0, floorApplied: i.tdee < floor, notes: [LIFE_STAGE_NOTE[i.lifeStage]] };
+  }
   if (i.goal === "maintain" || Math.abs(i.weightKg - i.targetWeightKg) < 0.5) {
     return { kcal: roundTo(Math.max(i.tdee, floor), 10), deficit: 0, ratePerWeekKg: 0, floorApplied: i.tdee < floor, notes };
   }
