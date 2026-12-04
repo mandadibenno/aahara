@@ -5,7 +5,7 @@
 | Project | `ojas-staging`, ref `matqqfivsgqjekdlfkjh`, Mumbai (ap-south-1), organisation Benno |
 | URL | https://matqqfivsgqjekdlfkjh.supabase.co |
 | Database | All migrations applied (63 tables, RLS on every table, 154 reference foods, 2 private buckets, 4 cron jobs) |
-| Functions | account, agent-tick, agent-worker, alexa, analyze-report, assistant, context, device-link, estimate-food, food-lookup, generate-plan, kitchen, targets, wearable-ingest |
+| Functions | account, agent-tick, agent-worker, alexa, analyze-report, assistant, context, device-link, estimate-food, food-lookup, generate-plan, kitchen, records-search, targets, wearable-ingest |
 | Web app | `npm run dev:staging -w web` → http://localhost:5175 (reads `web/.env.staging.local`, which is not committed) |
 
 Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects and are not touched by anything here. The Supabase CLI in this folder is linked to **staging**; production commands must name `--remote=wknasvbjrsjtaqfonytn` explicitly.
@@ -14,7 +14,7 @@ Production (`aahara`, `wknasvbjrsjtaqfonytn`) and DayOrbit are separate projects
 
 ```bash
 npx -y supabase@3.4.0 db push --remote=matqqfivsgqjekdlfkjh --yes
-npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant context device-link estimate-food food-lookup generate-plan kitchen targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
+npx -y supabase@3.4.0 functions deploy account agent-tick agent-worker alexa analyze-report assistant context device-link estimate-food food-lookup generate-plan kitchen records-search targets wearable-ingest --remote=matqqfivsgqjekdlfkjh --use-api --yes
 ```
 
 ## Secrets you set yourself

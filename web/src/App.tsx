@@ -44,6 +44,8 @@ const Progress = lazy(() => import("./pages/Progress.tsx").then((m) => ({ defaul
 const ActivityPage = lazy(() => loadActivity().then((m) => ({ default: m.ActivityPage })));
 const Reports = lazy(() => import("./pages/Reports.tsx").then((m) => ({ default: m.Reports })));
 const ReportDetail = lazy(() => import("./pages/ReportDetail.tsx").then((m) => ({ default: m.ReportDetail })));
+const TestHistory = lazy(() => import("./pages/TestHistory.tsx").then((m) => ({ default: m.TestHistory })));
+const DoctorSummary = lazy(() => import("./pages/DoctorSummary.tsx").then((m) => ({ default: m.DoctorSummary })));
 const Assistant = lazy(() => loadAssistant().then((m) => ({ default: m.Assistant })));
 const Reminders = lazy(() => import("./pages/Reminders.tsx").then((m) => ({ default: m.Reminders })));
 const Household = lazy(() => import("./pages/Household.tsx").then((m) => ({ default: m.Household })));
@@ -126,7 +128,9 @@ function SignedIn() {
           {/* Health */}
           <Route path="health" element={<Health />} />
           <Route path="health/records" element={<Reports />} />
+          <Route path="health/records/test/:key" element={<TestHistory />} />
           <Route path="health/records/:id" element={<ReportDetail />} />
+          <Route path="health/summary" element={<DoctorSummary />} />
           <Route path="health/weight" element={<Progress />} />
           <Route path="health/logs" element={<Logs />} />
           {/* Me */}

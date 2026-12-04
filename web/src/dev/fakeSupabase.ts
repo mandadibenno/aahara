@@ -81,14 +81,27 @@ const store: Record<string, Record<string, unknown>[]> = {
     { id: "je2", user_id: ME, kind: "mood", logged_at: iso(d(-1), "21:00"), name: null, severity: null, mood: 4, stress: 2, energy: 3, stool: null, flow: null, tags: [], note: null, provenance: "self_reported", source: "app" },
     { id: "je3", user_id: ME, kind: "digestion", logged_at: iso(today, "07:40"), name: null, severity: null, mood: null, stress: null, energy: null, stool: 4, flow: null, tags: ["Bloating"], note: null, provenance: "self_reported", source: "app" },
   ],
-  medical_documents: [],
-  document_analyses: [],
-  lab_results: [
-    { id: "l1", user_id: ME, document_id: null, test_code: "uric_acid", test_name: "Uric acid", value: 7.8, value_text: null, unit: "mg/dL", ref_low: 3.4, ref_high: 7.0, ref_text: null, flag: "high", severity: "watch", collected_on: d(-30), provenance: "clinical_extracted", verified: true },
-    { id: "l2", user_id: ME, document_id: null, test_code: "hba1c", test_name: "HbA1c", value: 5.9, value_text: null, unit: "%", ref_low: null, ref_high: 5.6, ref_text: null, flag: "high", severity: "watch", collected_on: d(-30), provenance: "clinical_extracted", verified: true },
+  medical_documents: [
+    { id: "doc3", user_id: ME, file_name: "thyroid-recheck.jpg", mime_type: "image/jpeg", doc_type: "other", report_date: null, lab_name: null, name_on_report: null, status: "processing", progress: "checking", error: null, created_at: iso(today, "09:10"), storage_path: `${ME}/doc3.jpg` },
+    { id: "doc2", user_id: ME, file_name: "annual-checkup.pdf", mime_type: "application/pdf", doc_type: "lab_report", report_date: d(-30), lab_name: "Sample Diagnostics (fictional)", name_on_report: "Demo User", status: "analyzed", progress: null, error: null, created_at: iso(d(-29)), storage_path: `${ME}/doc2.pdf` },
+    { id: "doc1", user_id: ME, file_name: "last-year.pdf", mime_type: "application/pdf", doc_type: "lab_report", report_date: d(-395), lab_name: "Sample Diagnostics (fictional)", name_on_report: "Demo User", status: "analyzed", progress: null, error: null, created_at: iso(d(-394)), storage_path: `${ME}/doc1.pdf` },
   ],
-  health_conditions: [],
-  medications: [{ id: "med1", user_id: ME, name: "Thyronorm", dose: "50 mcg", frequency: "Before breakfast", times: ["07:00:00"], instructions: null, active: true, provenance: "self_reported", created_at: iso(d(-20)) }],
+  document_analyses: [
+    { id: "an2", document_id: "doc2", user_id: ME, model: "sample", summary: "Sample report for the design preview. Sugar control has improved since last year but HbA1c is still a little above range. Uric acid is high. Thyroid and cholesterol are within range.", findings: [{ title: "HbA1c slightly high", explanation: "5.9% is in the prediabetes range.", severity: "watch" }, { title: "Uric acid high", explanation: "7.8 mg/dL is above the range on the report.", severity: "watch" }], dietary_implications: [{ finding: "HbA1c", suggestion: "Choose millets and dal over white rice at dinner." }], questions_for_doctor: ["Should I repeat HbA1c in 3 months?", "Is my uric acid level a concern given no joint pain?"], trends: [{ code: "hba1c", label: "HbA1c", previous: 6.3, current: 5.9, change: -0.4, changePct: -6.3 }], extracted: { conditions: [], medications: [], allergies: [] }, max_severity: "watch", name_mismatch: false, created_at: iso(d(-29)) },
+  ],
+  lab_results: [
+    { id: "l1", user_id: ME, document_id: "doc2", test_code: "uric_acid", test_name: "Uric acid", value: 7.8, value_text: null, unit: "mg/dL", ref_low: 3.4, ref_high: 7, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-30), provenance: "clinical_extracted", verified_at: iso(d(-30)) },
+    { id: "l2", user_id: ME, document_id: "doc2", test_code: "hba1c", test_name: "HbA1c", value: 5.9, value_text: null, unit: "%", ref_low: null, ref_high: 5.6, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-30), provenance: "clinical_extracted", verified_at: iso(d(-30)) },
+    { id: "l3", user_id: ME, document_id: "doc2", test_code: "ldl", test_name: "LDL cholesterol", value: 112, value_text: null, unit: "mg/dL", ref_low: null, ref_high: 130, ref_text: null, flag: "normal", severity: "info", note: null, collected_on: d(-30), provenance: "clinical_extracted", verified_at: iso(d(-30)), corrected: true, original_value: 1.12, original_unit: "mg/dL", original_value_text: null },
+    { id: "l4", user_id: ME, document_id: "doc2", test_code: "tsh", test_name: "TSH", value: 2.4, value_text: null, unit: "uIU/mL", ref_low: 0.4, ref_high: 4.5, ref_text: null, flag: "normal", severity: "info", note: null, collected_on: d(-30), provenance: "clinical_extracted", verified_at: iso(d(-30)) },
+    { id: "l5", user_id: ME, document_id: "doc2", test_code: "vitamin_d", test_name: "Vitamin D (25-OH)", value: 1.8, value_text: null, unit: "ng/mL", ref_low: 30, ref_high: 100, ref_text: null, flag: "low", severity: "see_doctor", note: null, collected_on: d(-30), provenance: "clinical_extracted", verified_at: null, needs_check: true, check_reason: "1.8 ng/mL is far outside the usual reported values. Check the decimal point." },
+    { id: "l6", user_id: ME, document_id: "doc1", test_code: "hba1c", test_name: "HbA1c", value: 6.3, value_text: null, unit: "%", ref_low: null, ref_high: 5.6, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
+    { id: "l7", user_id: ME, document_id: "doc1", test_code: "uric_acid", test_name: "Uric acid", value: 7.1, value_text: null, unit: "mg/dL", ref_low: 3.4, ref_high: 7, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
+    { id: "l8", user_id: ME, document_id: "doc1", test_code: "ldl", test_name: "LDL cholesterol", value: 138, value_text: null, unit: "mg/dL", ref_low: null, ref_high: 130, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
+    { id: "l9", user_id: ME, document_id: "doc1", test_code: "tsh", test_name: "TSH", value: 5.6, value_text: null, unit: "uIU/mL", ref_low: 0.4, ref_high: 4.5, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
+  ],
+  health_conditions: [{ id: "hc1", user_id: ME, name: "Hypothyroidism", status: "active", provenance: "self_reported", notes: null, created_at: iso(d(-380)), updated_at: iso(d(-380)), source_document_id: "doc1" }],
+  medications: [{ id: "med1", user_id: ME, name: "Thyronorm", dose: "50 mcg", frequency: "Before breakfast", times: ["07:00:00"], instructions: null, active: true, provenance: "self_reported", start_date: d(-378), end_date: null, source_document_id: null, created_at: iso(d(-20)) }],
   ai_memories: [{ id: "m1", user_id: ME, kind: "preference", content: "Prefers ragi dosa to oats for breakfast.", source: "assistant", created_at: iso(d(-5)), active: true }],
   ai_usage: [],
   ai_conversations: [],
@@ -247,7 +260,9 @@ class Query implements PromiseLike<{ data: unknown; error: null; count?: number 
     return this.shape(this.max != null ? hit.slice(0, this.max) : hit);
   }
   private shape(rows: Record<string, unknown>[]) {
-    const data = this.one ? rows[0] ?? null : rows;
+    // Copies, like a real response: callers never share objects with the store.
+    const copy = rows.map((r) => structuredClone(r));
+    const data = this.one ? copy[0] ?? null : copy;
     return { data, error: null, count: rows.length };
   }
   then<A, B>(ok?: ((v: { data: unknown; error: null; count?: number }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) {
@@ -274,6 +289,15 @@ export const supabase = {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
       const sample = { barcode: "0000000000024", name: "Ragi biscuits (sample)", brand: "Sample brand", unit: "g", protein_g: 7.5, carbs_g: 66, fat_g: 18, fibre_g: 4, kcal_label: 460, sugar_g: 24, salt_g: 0.7, serving_size: 25, diet: null, allergens: ["gluten", "milk", "wheat"], missing: [] };
+      if (name === "records-search") return { data: {
+        sources: [
+          { id: "lab:l2", kind: "lab", date: d(-30), title: "HbA1c 5.9 %", detail: "high · range up to 5.6 · Sample Diagnostics (fictional)", document_id: "doc2", score: 9 },
+          { id: "lab:l6", kind: "lab", date: d(-395), title: "HbA1c 6.3 %", detail: "high · range up to 5.6 · Sample Diagnostics (fictional)", document_id: "doc1", score: 8 },
+          { id: "document:doc2", kind: "document", date: d(-30), title: "Sample Diagnostics (fictional)", detail: "lab report · Sugar control has improved since last year", document_id: "doc2", score: 4 },
+        ],
+        answer: { text: "Your HbA1c was 6.3% last year [2] and 5.9% on your latest report [1], so it has come down but is still above the 5.6% range [3].", citations: [1, 2, 3], answered: true },
+        note: null,
+      }, error: null };
       if (name === "food-lookup") return { data: { status: "found", draft: sample, warnings: [] }, error: null };
       if (name === "estimate-food" && (opts?.body as { label_photo_path?: string } | undefined)?.label_photo_path) return { data: { draft: { ...sample, barcode: null, diet: "veg" }, warnings: [], unclear: ["salt"] }, error: null };
       if (name === "kitchen" && opts?.body?.action === "alternatives") return { data: { from: "chicken", per_label: "100 g", ai: true, options: [

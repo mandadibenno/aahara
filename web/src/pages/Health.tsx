@@ -5,7 +5,7 @@ import { useConditions, useDocuments, useLabResults, useMedications, useSyncStat
 import { assess, localDate, LOG_LABEL, savedUnits, vitalText } from "../lib/logs.ts";
 import { relativeTime, SEVERITY, shortDate, todayLocal } from "../lib/format.ts";
 import { foodRulesFor } from "@core/foodRules.ts";
-import { needsALook, resultText, weightChange } from "../lib/health.ts";
+import { needsALook, usableLab, resultText, weightChange } from "../lib/health.ts";
 import { Chip, Empty, Skeleton } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
 
@@ -39,7 +39,7 @@ export function Health() {
   const activeConditions = (conditions.data ?? []).filter((c) => c.status === "active");
   const rules = labs.data && conditions.data ? foodRulesFor({
     today: todayLocal(),
-    labs: labs.data.map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
+    labs: labs.data.filter(usableLab).map((l) => ({ code: l.test_code, value: l.value == null ? null : Number(l.value), flag: l.flag, date: l.collected_on })),
     conditions: conditions.data.filter((c) => c.status !== "resolved").map((c) => c.name),
     vitals: (vitals.data ?? []).map((v) => ({ kind: v.kind, value: Number(v.value), value2: v.value2 == null ? null : Number(v.value2), context: v.context, date: localDate(v.measured_at) })),
   }) : [];

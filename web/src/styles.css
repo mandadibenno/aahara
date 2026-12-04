@@ -1019,3 +1019,37 @@ a.tile:active, .card.pressable:active { transform: scale(0.98); }
 /* A solid action bar that stays above the bottom navigation (no blur, per the design system). */
 .sticky-actions { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 5; display: flex; gap: 8px; padding: 10px; margin: 0 -10px; border-radius: 20px; background: var(--bg); border: 1px solid var(--border); }
 .onboarding .sticky-actions { bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+/* ---------- Records (Phase 6) ---------- */
+.progress-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.progress-steps li { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.92rem; }
+.progress-steps .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); flex: none; }
+.progress-steps li.done { color: var(--text, inherit); }
+.progress-steps li.done .dot { background: var(--gold); border-color: var(--gold); }
+.progress-steps li.now { color: var(--text, inherit); font-weight: 600; }
+.progress-steps li.now .dot { border-color: var(--gold); animation: step-pulse 1.2s ease-in-out infinite; }
+@keyframes step-pulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .progress-steps li.now .dot { animation: none; background: var(--accent-soft); } }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 1.4em; height: 1.4em; padding: 0 4px; margin: 0 2px; border-radius: 6px; font-size: 0.72em; font-weight: 700; vertical-align: super; background: var(--accent-soft); color: var(--accent-ink); text-decoration: none; }
+.rec-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border); display: grid; gap: 14px; }
+.rec-timeline li { position: relative; }
+.rec-timeline li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--gold); }
+.rec-timeline li.warn::before { background: var(--gold); }
+.rec-timeline li.year { font-weight: 700; font-size: 0.9rem; color: var(--accent-ink); margin-left: -2px; }
+.rec-timeline li.year::before { display: none; }
+.timeline-link { display: block; color: inherit; text-decoration: none; }
+.timeline-link:hover .title { text-decoration: underline; }
+.print-only { display: none; }
+.summary-doc h2 { font-size: 1.05rem; margin: 0 0 6px; }
+.summary-doc table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.summary-doc th, .summary-doc td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.summary-doc th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+@media print {
+  :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --surface-2: #fff; --text: #000; --muted: #444; --border: #bbb; color-scheme: light; }
+  body { background: #fff !important; color: #000 !important; }
+  .nav, .section-tabs, .top-actions, .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .shell, .main, .page { display: block !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: avoid; background: #fff !important; }
+  .summary-doc a { color: #000; text-decoration: none; }
+}

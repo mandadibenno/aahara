@@ -70,3 +70,13 @@ export function todayLocal(tz?: string): string {
 export function initials(name: string | null | undefined): string {
   return (name ?? "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
 }
+
+/** "4 Nov 2025": for medical records, which span years. */
+export function recordDate(dateStr: string): string {
+  const [y, m, d] = dateStr.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** A lab value as printed: no padded decimals (112, 5.9, 0.75). */
+export const labNum = (n: number | null | undefined) =>
+  n == null || Number.isNaN(Number(n)) ? "–" : Number(n).toLocaleString("en-IN", { maximumFractionDigits: 3 });

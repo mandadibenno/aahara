@@ -126,6 +126,8 @@ export interface MedicalDocument {
   lab_name: string | null;
   name_on_report: string | null;
   status: "uploaded" | "processing" | "analyzed" | "failed";
+  /** Where a running analysis has got to; null when none is running. */
+  progress?: "queued" | "reading" | "checking" | "saving" | null;
   error: string | null;
   created_at: string;
   storage_path: string;
@@ -169,6 +171,14 @@ export interface LabResult {
   collected_on: string;
   provenance: Provenance;
   verified_at: string | null;
+  /** Read from a report but worth checking against the paper (AI unsure, or implausible). */
+  needs_check?: boolean;
+  check_reason?: string | null;
+  /** Corrected by the person; original_* keep what was first read. */
+  corrected?: boolean;
+  original_value?: number | null;
+  original_unit?: string | null;
+  original_value_text?: string | null;
 }
 
 export interface Reminder {

@@ -247,7 +247,7 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
     a.from("wearable_daily").select("date, metric, value").eq("user_id", userId).gte("date", from7).lte("date", yest),
     a.from("sleep_sessions").select("sleep_date, asleep_minutes").eq("user_id", userId).gte("sleep_date", from7).lte("sleep_date", date),
     a.from("exercise_sessions").select("duration_min").eq("user_id", userId).gte("session_date", from7).lte("session_date", yest),
-    a.from("lab_results").select("test_code, test_name, value, unit, flag, severity, collected_on, provenance").eq("user_id", userId).order("collected_on", { ascending: false }).limit(60),
+    a.from("lab_results").select("test_code, test_name, value, unit, flag, severity, collected_on, provenance").eq("user_id", userId).or("needs_check.eq.false,verified_at.not.is.null").order("collected_on", { ascending: false }).limit(60),
     a.from("health_conditions").select("name, status").eq("user_id", userId).neq("status", "resolved"),
     a.from("medications").select("name, dose, frequency").eq("user_id", userId).eq("active", true),
     a.from("ai_memories").select("kind, content").eq("user_id", userId).eq("active", true).order("updated_at", { ascending: false }).limit(25),
@@ -416,7 +416,7 @@ export async function foodRulesForPeople(a: Admin, ids: string[], today: string)
   const out = new Map<string, FoodRule[]>(ids.map((id) => [id, []]));
   if (!ids.length) return out;
   const [labs, conds, tzs] = await Promise.all([
-    a.from("lab_results").select("user_id, test_code, value, flag, collected_on").in("user_id", ids)
+    a.from("lab_results").select("user_id, test_code, value, flag, collected_on").in("user_id", ids).or("needs_check.eq.false,verified_at.not.is.null")
       .gte("collected_on", addDays(today, -LAB_MAX_AGE_DAYS)).lte("collected_on", today),
     a.from("health_conditions").select("user_id, name, status").in("user_id", ids).neq("status", "resolved"),
     a.from("profiles").select("id, timezone").in("id", ids),

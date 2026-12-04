@@ -20,7 +20,7 @@ serve(async (req) => {
     max_attempts: 2,
   }).select("id").single();
   if (error) throw error;
-  await a.from("medical_documents").update({ status: "processing", error: null }).eq("id", document_id);
+  await a.from("medical_documents").update({ status: "processing", error: null, progress: "queued", progress_at: new Date().toISOString() }).eq("id", document_id);
 
   background(fetch(`${env("SUPABASE_URL")}/functions/v1/agent-worker`, {
     method: "POST",

@@ -1,6 +1,9 @@
 // Pure helpers for the Health overview. No AI: everything here is computed from saved records.
 import type { LabResult } from "./types.ts";
 
+/** False for a value marked for checking that the person hasn't confirmed or corrected yet. */
+export const usableLab = (l: Pick<LabResult, "needs_check" | "verified_at">) => !l.needs_check || !!l.verified_at;
+
 /** The most recent result for each test (by test code, falling back to its name). */
 export function latestByTest(labs: LabResult[]): LabResult[] {
   const seen = new Map<string, LabResult>();
@@ -16,7 +19,7 @@ const SEVERITY_ORDER: Record<string, number> = { urgent: 0, see_doctor: 1, watch
 
 /** Latest results outside the range printed on the report, most important first. */
 export function needsALook(labs: LabResult[]): LabResult[] {
-  return latestByTest(labs)
+  return latestByTest(labs.filter(usableLab))
     .filter((l) => l.flag === "high" || l.flag === "low")
     .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) || b.collected_on.localeCompare(a.collected_on));
 }

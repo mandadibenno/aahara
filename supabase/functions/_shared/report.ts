@@ -9,6 +9,7 @@ import { loadProfile } from "./health.ts";
 import { evaluateLab, LAB_CODES, LAB_LABELS, labTrend, maxSeverity } from "./core/safety.ts";
 import type { Severity } from "./core/safety.ts";
 import { ageOn, localDate } from "./core/time.ts";
+import { checkReason } from "./core/records.ts";
 import { HttpError } from "./http.ts";
 import { audit, requireConsent } from "./supabase.ts";
 import type { Admin } from "./supabase.ts";
@@ -30,6 +31,7 @@ const ReportSchema = z.object({
     ref_low: z.number().nullable(),
     ref_high: z.number().nullable(),
     ref_text: z.string().nullable(),
+    unsure: z.string().nullable().describe("If any part of this line was hard to read (blurred, cut off, handwritten, ambiguous decimal), say what in a few words; otherwise null"),
   })),
   conditions_mentioned: z.array(z.object({ name: z.string(), evidence: z.string() })),
   medications_mentioned: z.array(z.object({ name: z.string(), dose: z.string().nullable(), frequency: z.string().nullable(), instructions: z.string().nullable() })),
@@ -44,6 +46,7 @@ const REPORT_SYSTEM = `You read medical documents (lab reports, prescriptions, d
 
 Extraction:
 - Copy every test result exactly as printed: name, numeric value, unit, and the report's reference range (ref_low / ref_high when numeric, ref_text otherwise). Use value_text for non-numeric results.
+- Be honest about legibility: set "unsure" on any line you could not read with confidence. Never guess a digit.
 - Map each test to the closest test_code; use "other" when none fits. Ratios and derived values may be included.
 - report_date: the sample collection date if printed, else the report date.
 - name_on_report: the patient name exactly as printed.
@@ -78,7 +81,9 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
   if (!String(doc.storage_path).startsWith(`${userId}/`)) throw new HttpError(403, "This document's file is not in your folder.");
   await requireConsent(a, userId, ["health_data", "ai_processing"]);
   await checkBudget(a, userId);
-  await a.from("medical_documents").update({ status: "processing", error: null }).eq("id", documentId);
+  const stage = (progress: "reading" | "checking" | "saving" | null) =>
+    a.from("medical_documents").update({ progress, progress_at: new Date().toISOString() }).eq("id", documentId);
+  await a.from("medical_documents").update({ status: "processing", error: null, progress: "reading", progress_at: new Date().toISOString() }).eq("id", documentId);
 
   try {
     const profile = await loadProfile(a, userId);
@@ -113,6 +118,7 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
       maxTokens: 16000,
     });
 
+    await stage("checking");
     const collected = r.report_date && /^\d{4}-\d{2}-\d{2}$/.test(r.report_date) ? r.report_date : today;
     const sex = profile.sex ?? "unspecified";
     let worst: Severity = "info";
@@ -139,13 +145,21 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
         note: ev.message,
         collected_on: collected,
         provenance: "clinical_extracted",
+        needs_check: false as boolean,
+        check_reason: null as string | null,
       };
+    });
+    // Values to check against the paper: the AI's own doubts plus fixed plausibility rules.
+    r.tests.forEach((t, i) => {
+      const why = checkReason(t, t.unsure);
+      if (why) { labRows[i].needs_check = true; labRows[i].check_reason = why; }
     });
     for (const f of r.findings) worst = maxSeverity(worst, f.severity);
     // Safety-check findings the AI did not already raise at the same level.
     const aiTitles = r.findings.map((f) => f.title.toLowerCase());
     const extraFindings = safetyFindings.filter((s) => !aiTitles.some((t) => t.includes(s.title.split(":")[0].toLowerCase())));
 
+    await stage("saving");
     await a.from("lab_results").delete().eq("document_id", documentId);
     if (labRows.length) {
       const { error: insErr } = await a.from("lab_results").insert(labRows);
@@ -179,6 +193,7 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
 
     await a.from("medical_documents").update({
       status: "analyzed",
+      progress: null,
       doc_type: r.document_type,
       report_date: collected,
       lab_name: r.lab_name,
@@ -195,7 +210,7 @@ export async function analyzeDocument(a: Admin, documentId: string, actorId: str
     }, null, urgent);
     return { maxSeverity: worst };
   } catch (e) {
-    await a.from("medical_documents").update({ status: "failed", error: e instanceof HttpError ? e.message : "Analysis failed. Please try again." }).eq("id", documentId);
+    await a.from("medical_documents").update({ status: "failed", progress: null, error: e instanceof HttpError ? e.message : "Analysis failed. Please try again." }).eq("id", documentId);
     throw e;
   }
 }

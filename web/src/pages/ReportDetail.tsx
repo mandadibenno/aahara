@@ -5,8 +5,79 @@ import { ArrowLeft, ExternalLink, RefreshCw, Trash2 } from "../components/icons.
 import { useAnalysis, useDocuments, useLabResults, useProfile, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";
-import { fmt, SEVERITY, shortDate } from "../lib/format.ts";
+import { evaluateLab } from "@core/safety.ts";
+import { fmt, SEVERITY, recordDate, labNum } from "../lib/format.ts";
+import { resultText } from "../lib/health.ts";
+import type { LabResult, MedicalDocument } from "../lib/types.ts";
 import { Alert, Button, Card, Chip, Loading, ProvenanceChip, useToast } from "../components/ui.tsx";
+
+const STEPS: { key: NonNullable<MedicalDocument["progress"]>; label: string }[] = [
+  { key: "queued", label: "Waiting to start" },
+  { key: "reading", label: "Reading the report" },
+  { key: "checking", label: "Checking every value" },
+  { key: "saving", label: "Saving your results" },
+];
+
+/** Where a running analysis has got to, as a short checklist. */
+function AnalysisProgress({ progress }: { progress: MedicalDocument["progress"] }) {
+  const at = Math.max(0, STEPS.findIndex((s) => s.key === progress));
+  return (
+    <ol className="progress-steps" aria-label="Analysis progress">
+      {STEPS.map((s, i) => (
+        <li key={s.key} className={i < at ? "done" : i === at ? "now" : ""} aria-current={i === at ? "step" : undefined}>
+          <span className="dot" aria-hidden />{s.label}{i === at ? "…" : ""}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const valueText = (v: number | null | undefined, text: string | null | undefined, unit: string | null | undefined) =>
+  `${v != null ? labNum(Number(v)) : (text ?? "—")}${unit ? ` ${unit}` : ""}`;
+
+/** One value to check against the paper: confirm it, or type what the report says. */
+function CheckRow({ l, sex, onDone, onRemove }: { l: LabResult; sex: "female" | "male" | "unspecified"; onDone: () => void; onRemove: () => void }) {
+  const toast = useToast();
+  const [value, setValue] = useState(l.value != null ? String(l.value) : "");
+  const [unit, setUnit] = useState(l.unit ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(asRead: boolean) {
+    setError(null);
+    const num = value.trim() === "" ? null : Number(value.replace(",", "."));
+    if (!asRead && num != null && !Number.isFinite(num)) return setError("Type the number as printed, e.g. 6.4");
+    if (!asRead && num == null && !l.value_text) return setError("Type the value printed on the report, or remove this line.");
+    const next = asRead ? { value: l.value, unit: l.unit } : { value: num, unit: unit.trim() || null };
+    const ev = evaluateLab({ code: l.test_code, value: next.value == null ? null : Number(next.value), unit: next.unit, sex, refLow: l.ref_low, refHigh: l.ref_high });
+    setBusy(true);
+    const { error: e } = await supabase.from("lab_results").update({
+      ...next, flag: ev.flag, severity: ev.severity, note: ev.message,
+      needs_check: false, verified_at: new Date().toISOString(), provenance: "clinical",
+    }).eq("id", l.id);
+    setBusy(false);
+    if (e) return setError("Couldn't save. Check your connection and try again.");
+    toast(asRead ? `${l.test_name} confirmed` : `${l.test_name} corrected`);
+    onDone();
+  }
+
+  return (
+    <div className="card stack" style={{ ["--gap" as string]: "8px" }}>
+      <div className="row between nowrap"><span className="title">{l.test_name}</span><span className="tnum small muted">read as {valueText(l.value, l.value_text, l.unit)}</span></div>
+      <p className="xs muted" style={{ margin: 0 }}>Why check: {l.check_reason ?? "the reading wasn't clear"}</p>
+      <div className="row nowrap" style={{ ["--gap" as string]: "8px" }}>
+        <input className="input num" style={{ width: 110 }} inputMode="decimal" aria-label={`${l.test_name} value as printed`} value={value} onChange={(e) => setValue(e.target.value)} />
+        <input className="input" style={{ width: 110 }} aria-label={`${l.test_name} unit as printed`} placeholder="unit" maxLength={30} value={unit} onChange={(e) => setUnit(e.target.value)} />
+      </div>
+      {error && <Alert tone="bad">{error}</Alert>}
+      <div className="row" style={{ ["--gap" as string]: "8px" }}>
+        <Button size="sm" loading={busy} onClick={() => save(false)} disabled={String(l.value ?? "") === value.trim() && (l.unit ?? "") === unit.trim()}>Save correction</Button>
+        <Button size="sm" variant="secondary" loading={busy} onClick={() => save(true)}>It's right</Button>
+        <Button size="sm" variant="ghost" onClick={onRemove}><Trash2 size={15} aria-hidden /> Not on my report</Button>
+      </div>
+    </div>
+  );
+}
 
 export function ReportDetail() {
   const { id = "" } = useParams();
@@ -32,7 +103,8 @@ export function ReportDetail() {
 
   async function confirmValues() {
     setBusy("confirm");
-    const { error } = await supabase.from("lab_results").update({ verified_at: new Date().toISOString(), provenance: "clinical" }).eq("document_id", id).eq("user_id", uid);
+    // Values marked for checking are confirmed one by one, never in bulk.
+    const { error } = await supabase.from("lab_results").update({ verified_at: new Date().toISOString(), provenance: "clinical" }).eq("document_id", id).eq("user_id", uid).eq("needs_check", false).is("verified_at", null);
     setBusy(null);
     if (error) return toast(error.message);
     void qc.invalidateQueries({ queryKey: ["labs"] });
@@ -86,17 +158,25 @@ export function ReportDetail() {
   }
 
   const sev = a ? SEVERITY[a.max_severity] : null;
-  const unverified = (labs.data ?? []).some((l) => !l.verified_at);
+  const toCheck = (labs.data ?? []).filter((l) => l.needs_check && !l.verified_at);
+  const readValues = (labs.data ?? []).filter((l) => !(l.needs_check && !l.verified_at));
+  const unverified = readValues.some((l) => !l.verified_at);
+  const refreshLabs = () => void qc.invalidateQueries({ queryKey: ["labs"] });
 
   return (
     <div className="stack stack-lg">
       <div className="topbar">
         <Link to="/health/records" className="icon-btn" aria-label="Back to reports"><ArrowLeft size={18} aria-hidden /></Link>
-        <div className="grow"><span className="eyebrow">Report</span><h1 style={{ fontSize: "1.5rem" }}>{doc.lab_name || doc.file_name}</h1><span className="sub">{doc.report_date ? shortDate(doc.report_date) : ""} {doc.name_on_report ? `· ${doc.name_on_report}` : ""}</span></div>
+        <div className="grow"><span className="eyebrow">Report</span><h1 style={{ fontSize: "1.5rem" }}>{doc.lab_name || doc.file_name}</h1><span className="sub">{doc.report_date ? recordDate(doc.report_date) : ""} {doc.name_on_report ? `· ${doc.name_on_report}` : ""}</span></div>
         <button className="icon-btn" onClick={openOriginal} aria-label="Open original file"><ExternalLink size={18} aria-hidden /></button>
       </div>
 
-      {doc.status === "processing" && <Alert tone="info" title="Analysing your report…">This usually takes under a minute. You can leave this screen.</Alert>}
+      {doc.status === "processing" && (
+        <Card title="Analysing your report">
+          <AnalysisProgress progress={doc.progress ?? "queued"} />
+          <p className="xs muted" style={{ marginTop: 8 }}>This usually takes under a minute. You can leave this screen; you'll get a notification when it's ready.</p>
+        </Card>
+      )}
       {doc.status === "failed" && <Alert tone="bad" title="Analysis failed">{doc.error ?? "Please try again."}</Alert>}
 
       {a && (
@@ -127,15 +207,25 @@ export function ReportDetail() {
         </>
       )}
 
-      {(labs.data?.length ?? 0) > 0 && (
+      {toCheck.length > 0 && (
+        <Card title={`Check ${toCheck.length === 1 ? "this value" : `these ${toCheck.length} values`}`}>
+          <p className="small muted" style={{ marginBottom: 8 }}>These weren't read with confidence. Compare each with the printed report{doc ? " (open it with the button at the top)" : ""}. Until you do, they aren't used for your food rules or health overview.</p>
+          <div className="stack">
+            {toCheck.map((l) => <CheckRow key={l.id} l={l} sex={profile?.sex ?? "unspecified"} onDone={refreshLabs} onRemove={() => removeValue(l.id)} />)}
+          </div>
+        </Card>
+      )}
+
+      {readValues.length > 0 && (
         <Card title="Values read from the report" action={unverified ? <Button size="sm" onClick={confirmValues} loading={busy === "confirm"}>They match</Button> : <Chip tone="good">Confirmed</Chip>}>
           {unverified && <p className="small muted" style={{ marginBottom: 8 }}>Check these against your report. Remove any that were read wrongly, then confirm.</p>}
           <div className="list">
-            {labs.data!.map((l) => (
+            {readValues.map((l) => (
               <div key={l.id} className="list-item small">
                 <span className="grow"><span className="title">{l.test_name}</span><br />
-                  <span className="muted">{l.ref_low != null || l.ref_high != null ? `range ${l.ref_low ?? ""}–${l.ref_high ?? ""}` : l.ref_text ?? ""}{l.note ? ` · ${l.note}` : ""}</span></span>
-                <span className="tnum bold">{l.value != null ? fmt(l.value, 2) : l.value_text} {l.unit}</span>
+                  <span className="muted">{resultText(l).range ? `range ${resultText(l).range}` : ""}{l.note ? ` · ${l.note}` : ""}</span>
+                  {l.corrected && <><br /><span className="xs muted">You corrected this from {valueText(l.original_value, l.original_value_text, l.original_unit)}</span></>}</span>
+                <span className="tnum bold">{l.value != null ? labNum(l.value) : l.value_text} {l.unit}</span>
                 {l.flag !== "normal" && l.flag !== "unknown" ? <Chip tone={l.severity === "urgent" ? "bad" : "warn"}>{l.flag}</Chip> : l.flag === "normal" ? <Chip tone="good">normal</Chip> : null}
                 {!l.verified_at && <button className="icon-btn" aria-label={`Remove ${l.test_name}`} onClick={() => removeValue(l.id)}><Trash2 size={15} aria-hidden /></button>}
               </div>
@@ -151,7 +241,7 @@ export function ReportDetail() {
             {a.trends.map((t) => (
               <div key={t.code} className="list-item small">
                 <span className="grow title">{t.label}</span>
-                <span className="tnum">{fmt(t.previous, 2)} → <strong>{fmt(t.current, 2)}</strong></span>
+                <span className="tnum">{labNum(t.previous)} → <strong>{labNum(t.current)}</strong></span>
                 <Chip>{t.change > 0 ? "+" : ""}{fmt(t.changePct, 1)}%</Chip>
               </div>
             ))}

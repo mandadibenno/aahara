@@ -214,6 +214,16 @@ export function useAnalysis(documentId: string) {
   });
 }
 
+/** Every analysis of your reports (summary, findings, questions), for the records views. */
+export function useAnalyses() {
+  const uid = useUserId();
+  return useQuery({
+    queryKey: ["analysis", "all", uid],
+    enabled: !!uid,
+    queryFn: () => rows<DocumentAnalysis[]>(supabase.from("document_analyses").select("*").eq("user_id", uid)),
+  });
+}
+
 export function useLabResults(documentId?: string) {
   const uid = useUserId();
   return useQuery({
@@ -246,7 +256,7 @@ export function useConditions() {
   return useQuery({
     queryKey: ["conditions", uid],
     enabled: !!uid,
-    queryFn: () => rows<{ id: string; name: string; status: string; provenance: string; notes: string | null }[]>(
+    queryFn: () => rows<{ id: string; name: string; status: string; provenance: string; notes: string | null; created_at: string; updated_at: string; source_document_id: string | null }[]>(
       supabase.from("health_conditions").select("*").eq("user_id", uid).order("created_at"),
     ),
   });
@@ -257,7 +267,7 @@ export function useMedications() {
   return useQuery({
     queryKey: ["medications", uid],
     enabled: !!uid,
-    queryFn: () => rows<{ id: string; name: string; dose: string | null; frequency: string | null; times: string[]; instructions: string | null; active: boolean; provenance: string }[]>(
+    queryFn: () => rows<{ id: string; name: string; dose: string | null; frequency: string | null; times: string[]; instructions: string | null; active: boolean; provenance: string; start_date: string | null; end_date: string | null; created_at: string; source_document_id: string | null }[]>(
       supabase.from("medications").select("*").eq("user_id", uid).order("created_at"),
     ),
   });
