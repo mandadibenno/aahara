@@ -39,7 +39,7 @@ export function KitchenBudget({ estimate, days }: { estimate: { amount: number; 
         <div style={over ? { color: "var(--warn)" } : undefined}>
           Budget for {days === 7 ? "the week" : `${days} day${days === 1 ? "" : "s"}`}: <span className="bold tnum">{rupees(forRange)}</span>
           {over && " · over budget"}
-          <button type="button" className="btn ghost sm" style={{ minHeight: 0, padding: "0 6px" }} onClick={() => setEditing(true)}>Change</button>
+          <button type="button" className="btn ghost sm" style={{ paddingInline: 10 }} onClick={() => setEditing(true)}>Change</button>
         </div>
       ) : !budget.isLoading && (
         <button type="button" className="btn ghost sm" style={{ paddingLeft: 0, alignSelf: "flex-start" }} onClick={() => setEditing(true)}>Set a weekly food budget</button>

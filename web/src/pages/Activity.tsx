@@ -67,7 +67,12 @@ export function ActivityPage() {
         {sync.data?.last_sync_at ? (
           <div className="stack small">
             <div className="row"><Smartphone size={16} aria-hidden /><span>Last synced <strong>{relativeTime(sync.data.last_sync_at)}</strong> from Health Connect</span></div>
-            <span className="muted">{sync.data.records_last_sync} values in the last sync{sync.data.duplicates_skipped ? `, ${sync.data.duplicates_skipped} duplicates from other apps skipped` : ""}.{sources.length ? ` Sources: ${sources.map(appName).join(", ")}.` : ""}</span>
+            {(sync.data.records_last_sync != null || sources.length > 0) && (
+              <span className="muted">
+                {sync.data.records_last_sync != null && `${fmt(sync.data.records_last_sync)} values in the last sync${sync.data.duplicates_skipped ? `, ${sync.data.duplicates_skipped} duplicates from other apps skipped` : ""}.`}
+                {sources.length ? ` Sources: ${sources.map(appName).join(", ")}.` : ""}
+              </span>
+            )}
             {sync.data.last_error && <span className="muted">{sync.data.last_error}</span>}
             {sync.data.denied.length > 0 && <Alert tone="warn">Permission not granted for: {sync.data.denied.join(", ")}. You can allow these in Ojas watch sync (long-press the Ojas app icon).</Alert>}
           </div>
@@ -80,7 +85,7 @@ export function ActivityPage() {
       </Card>
 
       <div className="grid-3">
-        <Stat label="Active kcal" value={fmt(latest("active_kcal")?.value)} chip={<ProvenanceChip value="wearable" />} />
+        <Stat label="Active kcal" value={latest("active_kcal") ? fmt(latest("active_kcal")!.value) : "–"} chip={latest("active_kcal") ? <ProvenanceChip value="wearable" /> : undefined} />
         <Stat label="Resting HR" value={latest("resting_hr") ? `${fmt(latest("resting_hr")!.value)} bpm` : "–"} />
         <Stat label="HRV" value={latest("hrv_rmssd_ms") ? `${fmt(latest("hrv_rmssd_ms")!.value)} ms` : "–"} />
         <Stat label="Blood oxygen" value={latest("spo2_avg") ? `${fmt(latest("spo2_avg")!.value)} %` : "–"} />

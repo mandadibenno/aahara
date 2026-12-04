@@ -86,7 +86,7 @@ export function DoctorSummary() {
         <h2>Latest results (last 2 years)</h2>
         {ordered.length ? (
           <div style={{ overflowX: "auto" }}>
-            <table>
+            <div className="table-scroll"><table>
               <thead><tr><th>Test</th><th>Result</th><th>Range</th><th>Date</th><th>Source</th></tr></thead>
               <tbody>
                 {ordered.map((t) => {
@@ -102,7 +102,7 @@ export function DoctorSummary() {
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             {ordered.some((t) => t.latest.corrected) && <p className="xs muted" style={{ margin: "6px 0 0" }}>* Corrected by the patient after comparing with the printed report.</p>}
           </div>
         ) : <p className="small muted" style={{ margin: 0 }}>No lab results in the last 2 years.</p>}
@@ -122,7 +122,7 @@ export function DoctorSummary() {
       <Card>
         <h2>Home readings, last 30 days</h2>
         {averages.length ? (
-          <table>
+          <div className="table-scroll"><table>
             <thead><tr><th>Reading</th><th>Average</th><th>Readings</th><th>Dates</th></tr></thead>
             <tbody>
               {averages.map((a) => (
@@ -134,7 +134,7 @@ export function DoctorSummary() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : <p className="small muted" style={{ margin: 0 }}>No home readings logged in the last 30 days.</p>}
         <p className="xs muted" style={{ margin: "6px 0 0" }}>Taken by the patient at home or from a connected device.</p>
       </Card>

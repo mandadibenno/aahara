@@ -1076,3 +1076,93 @@ a.tile:active, .card.pressable:active { transform: scale(0.98); }
 .data-table .input { padding: 6px 8px; min-height: 32px; font-size: 0.84rem; }
 .action-card { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--gold, var(--accent)) 35%, transparent); font-size: 0.86rem; }
 .action-card.undone { opacity: 0.6; text-decoration: line-through; }
+
+/* =====================================================================
+   Responsive guardrails (see docs/design-system.md → "Layout rules")
+   Global rules that keep every screen intact from 320px phones to desktop, including iOS Safari quirks.
+   New components inherit these; prefer the shared primitives over inline sizes.
+   ===================================================================== */
+
+/* 1. Nothing may widen the page. Grid/flex children shrink instead of overflowing; long words wrap. */
+html, body { overflow-x: clip; }
+.main, .page { min-width: 0; }
+.grid-2 > *, .grid-3 > *, .bento > *, .tablet-2 > *, .wide-2 > *, .row > *, .play-row > *, .match-grid > * { min-width: 0; }
+.card, .tile, .stat, .list-row, .alert, .field, .check, .challenge, .badge, .empty, .bubble, .toast { overflow-wrap: break-word; }
+.card :where(p, li, td, span, strong, h1, h2, h3, h4), .tile :where(span, strong), .stat :where(span) { overflow-wrap: break-word; }
+.row.nowrap > :where(:not(.btn, .chip, .icon-btn, .avatar, .tile-icon, svg)) { min-width: 0; }
+
+/* 2. Chips never leave their box: inside tiles and stats they sit at the start and may wrap. */
+.chip { max-width: 100%; }
+.stat > .chip, .tile .chip, .grid-3 .chip, .grid-2 .chip { align-self: flex-start; white-space: normal; line-height: 1.25; text-align: left; }
+
+/* 3. Form controls: full width of their column, 16px text (iOS zooms the page below 16px), and
+      native date/time pickers that respect their column instead of their intrinsic width. */
+.input, select.input, textarea.input { max-width: 100%; min-width: 0; font-size: 16px; line-height: 1.4; scroll-margin-block: 96px 140px; }
+.data-table .input { font-size: 16px; }
+input.input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]) {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; text-align: left;
+}
+input.input::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.4em; }
+input.input::-webkit-datetime-edit { padding: 0; }
+input.input::-webkit-calendar-picker-indicator { opacity: 0.6; margin-left: 4px; }
+:root[data-theme="dark"] input.input::-webkit-calendar-picker-indicator { filter: invert(0.85) sepia(0.3); }
+select.input {
+  -webkit-appearance: none; appearance: none; padding-right: 40px; text-overflow: ellipsis; white-space: nowrap;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a39d91' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 16px center; background-size: 12px 8px;
+}
+.field { min-width: 0; }
+.field > label, .field > .label { overflow-wrap: break-word; }
+
+/* 4. Touch targets: at least 44px to the finger, even where the visual is smaller. */
+.tick, .week-dots span, .icon-btn, .switch, .check input { position: relative; }
+.tick::after, .switch::after { content: ""; position: absolute; inset: -6px; }
+.btn.sm { min-height: 40px; }
+.pill, .pick, .segmented button { min-height: 40px; }
+.nav a { min-width: 0; }
+.nav a > span:not(.icon-wrap) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+
+/* 5. Section tabs: scroll sideways with an edge fade that shows there is more (set by SectionTabs). */
+.section-tabs { scroll-snap-type: x proximity; scroll-padding-inline: 8px; overscroll-behavior-x: contain; }
+.section-tabs a { scroll-snap-align: start; }
+:is(.section-tabs, .segmented, .pill-row)[data-more~="end"] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+:is(.section-tabs, .segmented, .pill-row)[data-more~="start"] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+:is(.section-tabs, .segmented, .pill-row)[data-more~="start"][data-more~="end"] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+
+/* 6. Phones: a solid band under the status bar / Dynamic Island so content never scrolls beneath it,
+      and the tab bar steps aside while the keyboard is up. */
+@media (max-width: 959px) {
+  .shell::before {
+    content: ""; position: fixed; z-index: 40; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); pointer-events: none;
+    background: var(--bg);
+  }
+  .sticky-actions { bottom: calc(90px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 959px) and (pointer: coarse) {
+  body:has(.main :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select):focus) .nav,
+  body:has(.main :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea, select):focus) .toasts { display: none; }
+  body:has(.main :is(input, textarea):focus) .composer { bottom: calc(8px + env(safe-area-inset-bottom)); }
+  body:has(.main :is(input, textarea):focus) .sticky-actions { bottom: calc(8px + env(safe-area-inset-bottom)); }
+}
+
+/* 7. Sheets: fit the visible screen (keyboard included), scroll inside, clear the Home indicator. */
+dialog.sheet { max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - 12px)); overflow: hidden; }
+.sheet-body { max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - 12px)); overscroll-behavior: contain; padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+
+/* 8. Wide tables scroll inside their card instead of pushing the page. */
+.summary-doc table, .data-table { display: table; }
+.table-scroll, .summary-doc .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 calc(-1 * var(--s-2)); padding: 0 var(--s-2); }
+@media (max-width: 480px) { .summary-doc table { font-size: 0.82rem; } .summary-doc th, .summary-doc td { padding-right: 6px; } }
+
+/* 9. Smallest phones (320–359px): tighter gutters and cards, smaller display type, 2-up stats. */
+@media (max-width: 359px) {
+  .main { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+  :root { --card-pad: 16px; }
+  .topbar h1 { font-size: 1.75rem; }
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bento { gap: 10px; }
+  .nav { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); padding: 0 4px; }
+  .nav a { font-size: 0.66rem; }
+  .btn { padding-left: 16px; padding-right: 16px; }
+  .segmented button { padding: 8px 10px; }
+}

@@ -1,4 +1,5 @@
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
+import { useScrollFade } from "../lib/scrollFade.ts";
 import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Bell, Footprints, HeartPulse, Home, Salad, Settings, UserRound, Users } from "./icons.tsx";
@@ -36,11 +37,13 @@ const SECTIONS: { prefix: string; label: string; tabs: { to: string; label: stri
 
 function SectionTabs({ path }: { path: string }) {
   const s = SECTIONS.find((x) => path === x.prefix || path.startsWith(`${x.prefix}/`));
-  if (!s) return null;
   // Day pages of the plan (/food/plan/2026-12-04) belong to the Plan tab.
   const planDay = path.startsWith("/food/plan/");
+  const ref = useRef<HTMLElement>(null);
+  useScrollFade(ref, "a.active", path);
+  if (!s) return null;
   return (
-    <nav className="section-tabs" aria-label={`${s.label} sections`}>
+    <nav ref={ref} className="section-tabs" aria-label={`${s.label} sections`}>
       {s.tabs.map((t) => (
         <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => (isActive || (planDay && t.to === "/food") ? "active" : "")}>{t.label}</NavLink>
       ))}

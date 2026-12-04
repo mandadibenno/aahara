@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "./icons.tsx";
 import { PROVENANCE } from "../lib/format.ts";
+import { useScrollFade } from "../lib/scrollFade.ts";
 import type { Provenance } from "../lib/types.ts";
 import { Illustration } from "./brand.tsx";
 import type { IlloName } from "./brand.tsx";
@@ -63,8 +64,10 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollFade(ref, '[aria-pressed="true"]', value);
   return (
-    <div className="segmented" role="group" aria-label={label}>
+    <div ref={ref} className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>
       ))}

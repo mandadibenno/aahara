@@ -102,3 +102,26 @@ Domain colours: `--c-energy`, `--c-protein`, `--c-carbs`, `--c-fat`, `--c-fibre`
 ## Design preview
 
 `npm run dev:preview -w web` starts the app on port 5174 with an in-memory sample household, so every signed-in screen can be reviewed without an account. It exists only in that Vite mode; a production build in that mode is refused.
+
+## Layout rules (responsive guardrails)
+
+The last section of `web/src/styles.css` holds global rules every screen inherits. Supported widths: 320–440px phones, 768px tablets, desktop (the side rail from 960px). When you add a screen or component:
+
+- **Use the primitives, not inline sizes.** `Card`, `Stat`, `Field`, `Segmented`, `.grid-2`/`.grid-3`/`.bento`, `.row`, `.stack`. Grid and flex children already shrink (`min-width: 0`) and long text wraps. Never set `minHeight: 0` or a fixed width on a button or input.
+- **Form controls** are 16px (anything smaller makes iOS zoom the page) and fill their column. Date and time inputs drop the native iOS width so two can share a row. Selects use the shared chevron.
+- **Touch targets** are at least 44px. Smaller visuals (ticks, switches) extend their hit area with `::after`.
+- **Chips** never leave their box. Inside stats and tiles they wrap. Show a provenance chip only next to a value.
+- **Sideways scrolling rows** (section tabs, `Segmented`, day pills) call `useScrollFade` (`web/src/lib/scrollFade.ts`). It keeps the selected item in view and fades the edge that hides more.
+- **Wide tables** go inside `.table-wrap` or `.table-scroll` so they scroll inside the card, not the page.
+- **Fixed bars.** Main content clears the floating tab bar (`.main` bottom padding) and the status bar or Dynamic Island (a solid band, `.shell::before`). While the keyboard is up, the tab bar hides and sticky action bars drop to the bottom. Sheets fit the visible screen and scroll inside.
+- **Under 360px** gutters and card padding tighten and 3-up stat grids become 2-up.
+
+**Check a change:** run the design preview (`npm run dev:preview -w web`). In the browser console, load `web/scripts/ui-audit.js` (serve it from `web/public` temporarily), then call `await __uiAudit(["/", "/food", ...])` at 320, 375, 390, 393, 430 and 440px widths and at tablet and desktop. It reports:
+- sideways page overflow
+- elements leaving their card
+- clipped text
+- overlapping controls
+- small touch targets
+- inputs under 16px
+
+It can't see iOS-only rendering, which the rules above handle. Check those on an iPhone.

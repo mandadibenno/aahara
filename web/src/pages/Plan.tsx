@@ -8,6 +8,7 @@ import type { FoodLike } from "@core/nutrition.ts";
 import type { MealSlot, PlanDish, PlanMeal } from "@core/planner.ts";
 import { prepTasks } from "@core/briefing.ts";
 import { useFoodLogs, useHousehold, usePlan, useUserId } from "../lib/hooks.ts";
+import { useScrollFade } from "../lib/scrollFade.ts";
 import { retryRequest, statusForDate, usePlanJobs } from "../lib/planJobs.ts";
 import type { PlanJob } from "../lib/planJobs.ts";
 import { callFunction } from "../lib/api.ts";
@@ -49,6 +50,8 @@ export function PlanPage() {
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState<string | null>(null);
   const jobs = usePlanJobs();
+  const dayRow = useRef<HTMLDivElement>(null);
+  useScrollFade(dayRow, "[aria-pressed=\"true\"]", date);
 
   const content = plan.data?.content;
   useEffect(() => {
@@ -139,7 +142,7 @@ export function PlanPage() {
       <PageHeader eyebrow="Nourish" title="Meal plan" sub="Indian home food, balanced for both of you."
         actions={<Link to="/food/grocery" className="btn secondary sm"><ShoppingBasket size={16} aria-hidden /> Grocery</Link>} />
 
-      <div className="pill-row" role="group" aria-label="Day">
+      <div ref={dayRow} className="pill-row" role="group" aria-label="Day">
         {days.map((d) => (
           <button key={d} className="pill" aria-pressed={d === date} onClick={() => nav(`/food/plan/${d}`)}>
             {d === today ? "Today" : d === addDays(today, 1) ? "Tomorrow" : shortDate(d)}
