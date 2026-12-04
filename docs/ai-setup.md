@@ -18,11 +18,11 @@ Dashboard → **ojas-staging** → Edge Functions → Secrets, or the CLI. The v
 | `ANTHROPIC_API_KEY` | From console.anthropic.com | Optional third provider |
 
 ```bash
-npx -y supabase@3.4.0 secrets set OPENAI_API_KEY=<your OpenAI key> OPENAI_MODEL=gpt-6-luna --project-ref matqqfivsgqjekdlfkjh
-npx -y supabase@3.4.0 secrets set GEMINI_API_KEY=<your Gemini key> GEMINI_MODEL=gemini-3.8-flash --project-ref matqqfivsgqjekdlfkjh
+npx -y supabase@3.4.0 secrets set OPENAI_API_KEY=<your OpenAI key> OPENAI_MODEL=gpt-6-luna --remote=matqqfivsgqjekdlfkjh
+npx -y supabase@3.4.0 secrets set GEMINI_API_KEY=<your Gemini key> GEMINI_MODEL=gemini-3.8-flash --remote=matqqfivsgqjekdlfkjh
 ```
 
-Check them by name only: `npx -y supabase@3.4.0 secrets list --project-ref matqqfivsgqjekdlfkjh` lists names and digests, never values. Then use **AI administration → Providers → Test connections**.
+Check them by name only: `npx -y supabase@3.4.0 secrets list --remote=matqqfivsgqjekdlfkjh` lists names and digests, never values. Then use **AI administration → Providers → Test connections**.
 
 `AI_PROVIDER` is no longer used: the router decides. `AI_MODEL` and `AI_BACKUP_MODEL` still set Claude's models if you add its key.
 
