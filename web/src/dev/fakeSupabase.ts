@@ -100,6 +100,13 @@ const store: Record<string, Record<string, unknown>[]> = {
     { id: "l8", user_id: ME, document_id: "doc1", test_code: "ldl", test_name: "LDL cholesterol", value: 138, value_text: null, unit: "mg/dL", ref_low: null, ref_high: 130, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
     { id: "l9", user_id: ME, document_id: "doc1", test_code: "tsh", test_name: "TSH", value: 5.6, value_text: null, unit: "uIU/mL", ref_low: 0.4, ref_high: 4.5, ref_text: null, flag: "high", severity: "watch", note: null, collected_on: d(-395), provenance: "clinical_extracted", verified_at: iso(d(-395)) },
   ],
+  fitness_profiles: [{ user_id: ME, goal: "general", experience: "beginner", days_per_week: 3, session_min: 30, equipment: ["dumbbells"], restrictions: [], notes: null, updated_at: iso(d(-10)) }],
+  workout_plans: [],
+  workout_logs: [
+    { id: "wl1", user_id: ME, performed_on: d(-3), plan_id: null, day_key: null, kind: "strength", title: "Full body A", duration_min: 32, rpe: 7, pain: false, pain_area: null, notes: null, created_at: iso(d(-3), "19:00"),
+      items: [{ key: "goblet_squat", name: "Goblet squat", sets: [{ reps: 12, weight_kg: 8 }, { reps: 12, weight_kg: 8 }] }, { key: "incline_push_up", name: "Incline push-up", sets: [{ reps: 10 }, { reps: 9 }] }] },
+    { id: "wl2", user_id: ME, performed_on: d(-5), plan_id: null, day_key: null, kind: "cardio", title: "Evening walk", duration_min: 40, rpe: 4, pain: false, pain_area: null, notes: null, created_at: iso(d(-5), "19:00"), items: [] },
+  ],
   health_conditions: [{ id: "hc1", user_id: ME, name: "Hypothyroidism", status: "active", provenance: "self_reported", notes: null, created_at: iso(d(-380)), updated_at: iso(d(-380)), source_document_id: "doc1" }],
   medications: [{ id: "med1", user_id: ME, name: "Thyronorm", dose: "50 mcg", frequency: "Before breakfast", times: ["07:00:00"], instructions: null, active: true, provenance: "self_reported", start_date: d(-378), end_date: null, source_document_id: null, created_at: iso(d(-20)) }],
   ai_memories: [{ id: "m1", user_id: ME, kind: "preference", content: "Prefers ragi dosa to oats for breakfast.", source: "assistant", created_at: iso(d(-5)), active: true }],

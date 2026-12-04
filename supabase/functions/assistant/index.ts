@@ -155,7 +155,7 @@ serve(async (req) => {
     a.from("meal_plans").select("content").contains("member_ids", [user.id]).eq("plan_date", date).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const [{ id: conversationId, history }, ctx, { data: todayLogs }, { data: plan }, { data: nextPlan }] = await Promise.all([
     conversation,
-    memberContext(a, user.id, today, "A"),
+    memberContext(a, user.id, today, "A", { fitness: true }),
     a.from("food_logs").select("meal_slot, description, kcal, protein_g").eq("user_id", user.id).eq("log_date", today),
     planFor(today),
     planFor(addDays(today, 1)),

@@ -1053,3 +1053,14 @@ a.tile:active, .card.pressable:active { transform: scale(0.98); }
   .card { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: avoid; background: #fff !important; }
   .summary-doc a { color: #000; text-decoration: none; }
 }
+
+/* ---------- Workouts (Phase 7) ---------- */
+.week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.week-day { display: grid; justify-items: center; gap: 2px; padding: 8px 0; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; min-height: 64px; }
+.week-day.today { border-color: var(--gold); }
+.week-day.on { background: var(--accent-soft); border-color: var(--gold); }
+.week-dot { width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; color: var(--bg); }
+.week-dot.strength { background: var(--gold); }
+.week-dot.cardio { background: var(--cyan, var(--gold-light)); }
+.week-dot.mobility { background: var(--good); }
+.week-dot.rest { background: transparent; border: 2px solid var(--border-strong); color: var(--gold); }

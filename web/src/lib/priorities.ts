@@ -22,6 +22,8 @@ export interface PriorityInput {
   sleepFocus?: boolean;
   /** A condition whose key result is missing or older than six months, e.g. HbA1c for diabetes. */
   labMissing?: { label: string; monthsAgo: number | null } | null;
+  /** Today's planned workout that hasn't been logged yet. */
+  workout?: { title: string; minutes: number } | null;
 }
 
 export interface Priority { key: string; title: string; detail: string; to: string; tone: "bad" | "warn" | "accent" | "calm"; score: number }
@@ -69,6 +71,9 @@ export function priorities(x: PriorityInput, limit = 3): Priority[] {
     if (until <= 60) {
       out.push({ key: "winddown", title: `Bedtime at ${x.sleep}`, detail: until <= 5 ? "Time to switch off for the night" : `In ${until} minutes. A calm half hour helps you fall asleep`, to: "/move/mind", tone: "calm", score: 66 });
     }
+  }
+  if (x.workout && x.part !== "night") {
+    out.push({ key: "workout", title: x.workout.title, detail: `Today's workout, about ${x.workout.minutes} min. Check how ready you are first`, to: "/move/workouts", tone: "accent", score: x.part === "evening" ? 54 : 42 });
   }
   if (x.labMissing && x.part !== "night") {
     out.push({ key: "lab", title: `Add your latest ${x.labMissing.label} result`, detail: x.labMissing.monthsAgo == null ? "No result in Ojas yet. Your plans and food rules use it" : `The last one in Ojas is ${x.labMissing.monthsAgo} months old`, to: "/health/records", tone: "calm", score: 38 });

@@ -5,6 +5,10 @@ import type { PriorityInput } from "./priorities.ts";
 const base: PriorityInput = { part: "midday", now: "13:00", planToday: true, planTomorrow: true, waterMl: 1500, waterGoalMl: 2500, daysSinceWeighIn: 2, syncHoursAgo: 3 };
 
 describe("Today priorities", () => {
+  it("suggests today's planned workout, but not at night", () => {
+    expect(priorities({ ...base, workout: { title: "Full body A", minutes: 35 } })[0]).toMatchObject({ key: "workout", to: "/move/workouts" });
+    expect(priorities({ ...base, part: "night", workout: { title: "Full body A", minutes: 35 } })).toEqual([]);
+  });
   it("shows nothing when everything is on track", () => {
     expect(priorities(base)).toEqual([]);
   });

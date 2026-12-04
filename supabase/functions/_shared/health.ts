@@ -235,9 +235,33 @@ export interface MemberContext {
   readingsToday: string;
   memories: { kind: string; content: string }[];
   recentDishes: string[];
+  /** Only for the person's own chats, never in a shared household plan. */
+  fitness?: string | null;
 }
 
-export async function memberContext(a: Admin, userId: string, date: string, label: string): Promise<MemberContext> {
+/** Fitness setup, today's planned session and the last 7 days of workouts, in one line. */
+async function fitnessText(a: Admin, userId: string, date: string): Promise<string | null> {
+  const from = addDays(date, -7);
+  const monday = addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const [fp, plan, logs] = await Promise.all([
+    a.from("fitness_profiles").select("goal, experience, days_per_week, session_min, equipment, restrictions").eq("user_id", userId).maybeSingle(),
+    a.from("workout_plans").select("plan").eq("user_id", userId).eq("week_start", monday).maybeSingle(),
+    a.from("workout_logs").select("performed_on, title, duration_min, rpe, pain, pain_area").eq("user_id", userId).gte("performed_on", from).lte("performed_on", date).order("performed_on", { ascending: false }),
+  ]);
+  if (!fp.data && !(logs.data ?? []).length) return null;
+  const parts: string[] = [];
+  if (fp.data) {
+    const f = fp.data;
+    parts.push(`Fitness: goal ${f.goal.replace("_", " ")}, ${f.experience}, ${f.days_per_week} days a week, ${f.session_min} min sessions, equipment ${f.equipment.join(", ") || "none"}${f.restrictions.length ? `, avoid: ${f.restrictions.join(", ").replace(/_/g, " ")}` : ""}.`);
+  }
+  const today = (plan.data?.plan?.days ?? []).find((d: { date: string }) => d.date === date) as { title: string; kind: string; items: { name: string }[] } | undefined;
+  if (today) parts.push(today.kind === "rest" ? "Today is a planned rest day." : `Today's planned workout: ${today.title} (${today.items.map((i) => i.name).join(", ")}).`);
+  const l = logs.data ?? [];
+  if (l.length) parts.push(`Workouts logged in the last 7 days: ${l.map((w) => `${w.performed_on} ${w.title} ${w.duration_min} min${w.rpe ? ` effort ${w.rpe}/10` : ""}${w.pain ? ` (pain: ${w.pain_area ?? "unspecified"})` : ""}`).join("; ")}.`);
+  return parts.join(" ");
+}
+
+export async function memberContext(a: Admin, userId: string, date: string, label: string, opts: { fitness?: boolean } = {}): Promise<MemberContext> {
   const profile = await loadProfile(a, userId);
   const targets = await computeTargets(a, userId, date);
   const yest = addDays(date, -1);
@@ -254,6 +278,7 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
     a.from("meal_plans").select("content").contains("member_ids", [userId]).gte("plan_date", from7).lt("plan_date", date).eq("status", "ready"),
     homeReadings(a, [userId], date, () => profile.timezone),
   ]);
+  const fitness = opts.fitness ? await fitnessText(a, userId, date) : null;
   const avg = (metric: string) => {
     const v = (wear.data ?? []).filter((w) => w.metric === metric).map((w) => Number(w.value));
     return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null;
@@ -295,6 +320,7 @@ export async function memberContext(a: Admin, userId: string, date: string, labe
     readingsToday: date,
     memories: mems.data ?? [],
     recentDishes: [...dishes].slice(0, 40),
+    fitness,
   };
 }
 
@@ -322,6 +348,7 @@ export function contextText(m: MemberContext): string {
     `Yesterday's logged intake: ${m.yesterday ? `${m.yesterday.kcal} kcal, protein ${m.yesterday.protein_g} g, fibre ${m.yesterday.fibre_g} g (${m.yesterday.entries} entries)` : "nothing logged"}.`,
     `Wearable (device estimates, last 7 days): steps avg ${m.activity.stepsAvg7 ?? "no data"} (target ${p.steps_target}), active kcal avg ${m.activity.activeKcalAvg7 ?? "no data"}, exercise ${m.activity.exerciseMin7} min, resting HR ${m.activity.restingHr ?? "no data"}, HRV ${m.activity.hrv ?? "no data"}.`,
     `Sleep: last night ${fmtMin(m.sleep.lastNightMin)}, 7-day average ${fmtMin(m.sleep.avg7)}.`,
+    m.fitness ?? "",
     m.labs.length
       ? `Labs (latest each; provenance in brackets): ${m.labs.map((l) => `${l.name} ${l.value ?? "?"} ${l.unit ?? ""} ${l.flag !== "normal" ? `[${l.flag}, ${l.severity}]` : ""} (${l.date}, ${l.provenance})`).join("; ")}.`
       : "Labs: none uploaded.",

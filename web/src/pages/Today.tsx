@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { weekStart } from "@core/fitness.ts";
+import { useWorkoutLogs, useWorkoutPlan } from "../lib/fitness.ts";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,6 +82,10 @@ export function Today() {
   const conditions = useConditions();
   const sugarCondition = (conditions.data ?? []).some((c) => c.status !== "resolved" && /diabet/i.test(c.name));
   const hba1c = useLatestLabDate("hba1c", sugarCondition);
+  const workoutPlan = useWorkoutPlan(weekStart(today));
+  const workoutLogs = useWorkoutLogs(1);
+  const workoutDay = workoutPlan.data?.plan.days.find((d) => d.date === today && d.kind !== "rest" && d.items.length);
+  const workoutDone = (workoutLogs.data ?? []).some((l) => l.performed_on === today);
   const flaggedQ = useQuery({
     queryKey: ["analysis", "flagged", uid],
     enabled: !!uid,
@@ -416,6 +422,7 @@ export function Today() {
     sleepFocus: !!profile && (profile.health_focus?.includes("sleep") || profile.sleep_quality === "poor"),
     labMissing: sugarCondition && hba1c.isSuccess && (!hba1c.data || daysBetween(hba1c.data, today) > 182)
       ? { label: "HbA1c", monthsAgo: hba1c.data ? Math.floor(daysBetween(hba1c.data, today) / 30.4) : null } : null,
+    workout: workoutDay && !workoutDone && workoutLogs.isSuccess ? { title: workoutDay.title, minutes: workoutDay.estMin } : null,
   });
 
   return (

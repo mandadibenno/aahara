@@ -56,6 +56,7 @@ const HealthProfile = lazy(() => import("./pages/HealthProfile.tsx").then((m) =>
 const Logs = lazy(() => import("./pages/Logs.tsx").then((m) => ({ default: m.Logs })));
 const Alexa = lazy(() => import("./pages/Alexa.tsx").then((m) => ({ default: m.Alexa })));
 const Wellness = lazy(() => loadWellness().then((m) => ({ default: m.Wellness })));
+const Workouts = lazy(() => import("./pages/Workouts.tsx").then((m) => ({ default: m.Workouts })));
 const Coach = lazy(() => import("./pages/Coach.tsx").then((m) => ({ default: m.Coach })));
 const Inbox = lazy(() => import("./pages/Inbox.tsx").then((m) => ({ default: m.Inbox })));
 const Recipes = lazy(() => import("./pages/Recipes.tsx").then((m) => ({ default: m.Recipes })));
@@ -123,6 +124,7 @@ function SignedIn() {
           <Route path="ask" element={<Assistant />} />
           {/* Move & recover */}
           <Route path="move" element={<ActivityPage />} />
+          <Route path="move/workouts" element={<Workouts />} />
           <Route path="move/coach" element={<Coach />} />
           <Route path="move/mind" element={<Wellness />} />
           {/* Health */}
