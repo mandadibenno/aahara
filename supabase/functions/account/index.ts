@@ -1,6 +1,6 @@
 // Data rights: export everything as JSON, or delete the account and all data. Also sends a test notification.
 import { HttpError, json, readJson, serve } from "../_shared/http.ts";
-import { notify } from "../_shared/push.ts";
+import { notificationsWithdrawn, notify } from "../_shared/push.ts";
 import { audit, requireUser } from "../_shared/supabase.ts";
 import type { Admin } from "../_shared/supabase.ts";
 import { revokeAtProvider } from "../_shared/connectors.ts";
@@ -52,7 +52,7 @@ serve(async (req) => {
     if (recent) throw new HttpError(429, "A test was just sent. Try again in a minute.");
     const { count: devices } = await a.from("push_subscriptions").select("id", { count: "exact", head: true }).eq("user_id", user.id);
     const sent = await notify(a, user.id, "test", { title: "Ojas test notification", body: "Notifications reach this device. Tap to open your reminders.", url: "/me/reminders", tag: "test" });
-    return json(req, { devices: devices ?? 0, sent, push_configured: !!Deno.env.get("VAPID_KEYS") });
+    return json(req, { devices: devices ?? 0, sent, push_configured: !!Deno.env.get("VAPID_KEYS"), withdrawn: await notificationsWithdrawn(a, user.id) });
   }
 
   if (body.action === "export") {

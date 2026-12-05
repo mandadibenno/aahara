@@ -6,6 +6,7 @@ import { useAiUsage, useConsents, useDevices, useGoal, useMemories, useProfile, 
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";
 import { config } from "../env.ts";
+import { currentPushPermission, PUSH_HELP, pushBlocker, turnOffNotifications, turnOnNotifications } from "../lib/push.ts";
 import { fmt, relativeTime } from "../lib/format.ts";
 import { getTheme, setTheme } from "../lib/theme.ts";
 import type { ThemeChoice } from "../lib/theme.ts";
@@ -16,13 +17,11 @@ import { PageHeader } from "../components/brand.tsx";
 const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "health_data", label: "Store my health information", help: "Required for the app to work. Turning it off stops new data being stored; delete your account to remove existing data." },
   { kind: "ai_processing", label: "Let AI analyse my data", help: "Meal plans, food photos, report explanations, summaries and the assistant. Each request goes over an encrypted connection to OpenAI or Google Gemini. Your health details (profile, conditions, reports, logs) only go to a service approved for health data. Food descriptions and photos of food, labels and your kitchen may go to Gemini's free tier, where Google may use them to improve its products and human reviewers may see them." },
-  { kind: "wearable_sync", label: "Sync wearable data", help: "Lets the Android companion upload Health Connect data." },
+  { kind: "wearable_sync", label: "Sync wearable data", help: "Lets the Ojas Android app upload your watch data (Galaxy Watch, Pixel Watch, Fitbit) from Health Connect. Turning it off stops uploads at once." },
   { kind: "partner_sharing", label: "Share with my partner", help: "Required before sharing any category. Turning it off stops all sharing immediately." },
-  { kind: "notifications", label: "Notifications", help: "Reminders and agent updates." },
-  { kind: "location_tracking", label: "Place tracking", help: "Arrivals and departures at your saved places. Private to you." },
-  { kind: "camera_vision", label: "Home camera AI", help: "Detection in approved shared areas only. Needs everyone at home to agree." },
+  { kind: "notifications", label: "Notifications", help: "Reminders, plan updates and summaries on this phone. Off: they stay in your in-app inbox only." },
+  { kind: "location_tracking", label: "Place tracking", help: "Arrivals and departures at your saved places, from the Android app. Private to you." },
   { kind: "voice_assistant", label: "Alexa voice access", help: "Ask Ojas questions on your Echo." },
-  { kind: "face_recognition", label: "Recognise my face at home", help: "The home hub recognises you on approved cameras (on the laptop only) so greetings and summaries can use your name." },
 ];
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -51,6 +50,10 @@ export function SettingsPage() {
   const [confirmText, setConfirmText] = useState("");
   const [theme, setThemeState] = useState<ThemeChoice>(getTheme());
   const [busy, setBusy] = useState<string | null>(null);
+  const [savingConsent, setSavingConsent] = useState<ConsentKind | null>(null);
+  const [savingSetting, setSavingSetting] = useState<string | null>(null);
+  const [pushPerm, setPushPerm] = useState(currentPushPermission);
+  const blocker = pushBlocker();
 
   const [seededProfile, setSeededProfile] = useState<unknown>(null);
   if (profile && seededProfile !== profile) {
@@ -85,24 +88,61 @@ export function SettingsPage() {
     toast("Profile saved.");
   }
 
-  async function updateSettings(patch: Record<string, unknown>) {
-    const { error } = await supabase.from("user_settings").update(patch).eq("user_id", uid);
-    if (error) toast(error.message);
-    void qc.invalidateQueries({ queryKey: ["settings"] });
+  // Settings switch at once (optimistic), save in the background, and go back with a message if saving fails.
+  async function updateSettings(patch: Record<string, unknown>, label = "Setting") {
+    const key = Object.keys(patch).join(",");
+    if (savingSetting === key) return;
+    setSavingSetting(key);
+    const before = qc.getQueryData(["settings", uid]);
+    qc.setQueryData(["settings", uid], (old: object | undefined) => (old ? { ...old, ...patch } : old));
+    const { data, error } = await supabase.from("user_settings").update(patch).eq("user_id", uid).select("user_id");
+    setSavingSetting(null);
+    if (error || !data?.length) {
+      qc.setQueryData(["settings", uid], before);
+      toast(`Couldn't save. ${error?.message ?? "Please sign in again and retry."}`);
+      throw new Error("not saved");
+    }
+    toast(`${label} saved.`);
+    await qc.invalidateQueries({ queryKey: ["settings"] });
   }
 
   async function setConsent(kind: ConsentKind, granted: boolean) {
+    if (savingConsent) return;
     if (!granted && kind === "health_data" && !window.confirm("Without this consent, Ojas can't store new health data. Continue?")) return;
+    setSavingConsent(kind);
+    const before = qc.getQueryData(["consents", uid]);
+    qc.setQueryData(["consents", uid], (old: Record<string, boolean> | undefined) => ({ ...(old ?? {}), [kind]: granted }));
+    if (kind === "notifications") {
+      // Must ask the phone for permission straight from this tap; also records the consent.
+      const r = granted ? await turnOnNotifications(uid) : await turnOffNotifications();
+      setSavingConsent(null);
+      toast(r.message);
+      if (!r.ok) { qc.setQueryData(["consents", uid], before); throw new Error(r.message); }
+      setPushPerm(currentPushPermission());
+      await qc.invalidateQueries({ queryKey: ["consents"] });
+      return;
+    }
     const { error } = await supabase.rpc("set_consent", { p_kind: kind, p_granted: granted });
-    if (error) toast(error.message);
-    void qc.invalidateQueries({ queryKey: ["consents"] });
+    setSavingConsent(null);
+    const label = CONSENTS.find((c) => c.kind === kind)?.label ?? "Consent";
+    if (error) {
+      qc.setQueryData(["consents", uid], before);
+      toast(`Couldn't save "${label}". ${error.message}`);
+      throw error;
+    }
+    toast(`${label}: ${granted ? "on" : "off"}.`);
+    await qc.invalidateQueries({ queryKey: ["consents"] });
     void qc.invalidateQueries({ queryKey: ["household"] });
+    void qc.invalidateQueries({ queryKey: ["connections"] });
   }
 
   async function createPairCode() {
     setBusy("pair");
     try {
-      if (!consents.data?.wearable_sync) await supabase.rpc("set_consent", { p_kind: "wearable_sync", p_granted: true });
+      if (!consents.data?.wearable_sync) {
+        const { error } = await supabase.rpc("set_consent", { p_kind: "wearable_sync", p_granted: true });
+        if (error) throw new Error(`Couldn't turn on wearable sync: ${error.message}`);
+      }
       setPair(await callFunction<{ code: string; expires_at: string }>("device-link", { action: "create_code" }));
       void qc.invalidateQueries({ queryKey: ["consents"] });
     } catch (e) {
@@ -183,14 +223,14 @@ export function SettingsPage() {
       {s && (
         <Card title="Agent & AI">
           <div className="stack">
-            <Switch checked={s.auto_plan} onChange={(v) => updateSettings({ auto_plan: v })} label="Prepare tomorrow's plan every evening" />
-            <Field label="Preparation time">{(id) => <input id={id} className="input" type="time" defaultValue={s.plan_prep_time.slice(0, 5)} onBlur={(e) => updateSettings({ plan_prep_time: e.target.value })} />}</Field>
-            <Switch checked={s.daily_summary} onChange={(v) => updateSettings({ daily_summary: v })} label="Daily summary" />
-            <Switch checked={s.weekly_report} onChange={(v) => updateSettings({ weekly_report: v })} label="Weekly progress report (Sundays)" />
-            <Switch checked={s.gamification ?? true} onChange={(v) => updateSettings({ gamification: v })} label="Garden, streaks and badges"
+            <Switch checked={s.auto_plan} onChange={(v) => updateSettings({ auto_plan: v }, "Evening plan")} label="Prepare tomorrow's plan every evening" />
+            <Field label="Preparation time">{(id) => <input id={id} className="input" type="time" defaultValue={s.plan_prep_time.slice(0, 5)} onChange={(e) => { if (/^\d{2}:\d{2}/.test(e.target.value) && e.target.value !== s.plan_prep_time.slice(0, 5)) void updateSettings({ plan_prep_time: e.target.value }, "Preparation time"); }} />}</Field>
+            <Switch checked={s.daily_summary} onChange={(v) => updateSettings({ daily_summary: v }, "Daily summary")} label="Daily summary" />
+            <Switch checked={s.weekly_report} onChange={(v) => updateSettings({ weekly_report: v }, "Weekly report")} label="Weekly progress report (Sundays)" />
+            <Switch checked={s.gamification ?? true} onChange={(v) => updateSettings({ gamification: v }, "Garden, streaks and badges")} label="Garden, streaks and badges"
               description="Playful extras in Wellness. Turn off for a calmer, simpler app; your habits and breathing stay available." />
             <Field label="Monthly AI budget (USD)" hint="AI features pause when the month's spend reaches this. Everything else keeps working.">
-              {(id) => <input id={id} className="input" inputMode="decimal" defaultValue={budget} onBlur={(e) => updateSettings({ ai_monthly_budget_usd: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} />}
+              {(id) => <input id={id} className="input" inputMode="decimal" defaultValue={budget} onBlur={(e) => { const v = Math.max(0, Math.min(500, Number(e.target.value) || 0)); if (v !== budget) void updateSettings({ ai_monthly_budget_usd: v }, "AI budget"); }} />}
             </Field>
             <div className="meter"><span style={{ width: `${Math.min(100, ((usage.data?.total ?? 0) / Math.max(budget, 0.01)) * 100)}%` }} /></div>
             <p className="small muted tnum">This month: ${fmt(usage.data?.total, 2)} of ${fmt(budget, 2)} · {usage.data?.calls ?? 0} AI calls{usage.data && Object.keys(usage.data.byTask).length ? ` (${Object.entries(usage.data.byTask).map(([k, v]) => `${k.replace("_", " ")} $${v.toFixed(2)}`).join(", ")})` : ""}</p>
@@ -200,7 +240,16 @@ export function SettingsPage() {
 
       <Card title="Privacy & consent">
         <div className="stack" id="privacy">
-          {CONSENTS.map((c) => <Switch key={c.kind} checked={consents.data?.[c.kind] === true} onChange={(v) => setConsent(c.kind, v)} label={c.label} description={c.help} />)}
+          {CONSENTS.map((c) => <Switch key={c.kind} checked={consents.data?.[c.kind] === true} onChange={(v) => setConsent(c.kind, v)} label={c.label} description={c.help}
+            busy={savingConsent === c.kind} disabled={consents.isLoading || (savingConsent !== null && savingConsent !== c.kind)} />)}
+          {consents.data?.notifications === true && pushPerm !== "granted" && (
+            <Alert tone="warn" title="Not on for this device yet">
+              <div className="stack">
+                <span>{blocker ? PUSH_HELP[blocker] : "Allow notifications on this phone or browser to get reminders here."}</span>
+                {!blocker && <Button size="sm" variant="secondary" onClick={async () => { const r = await turnOnNotifications(uid); toast(r.message); setPushPerm(currentPushPermission()); }}>Allow on this device</Button>}
+              </div>
+            </Alert>
+          )}
           <details>
             <summary className="small bold" style={{ cursor: "pointer" }}>Recent activity on your account</summary>
             <div className="list small" style={{ marginTop: 8 }}>
@@ -217,15 +266,15 @@ export function SettingsPage() {
             {(memories.data ?? []).filter((m) => m.active).map((m) => (
               <div key={m.id} className="list-item small">
                 <input className="input grow" defaultValue={m.content} aria-label="Memory"
-                  onBlur={async (e) => { if (e.target.value.trim() && e.target.value !== m.content) { await supabase.from("ai_memories").update({ content: e.target.value.trim(), source: "user" }).eq("id", m.id); toast("Updated."); } }} />
+                  onBlur={async (e) => { if (e.target.value.trim() && e.target.value !== m.content) { const { error } = await supabase.from("ai_memories").update({ content: e.target.value.trim(), source: "user" }).eq("id", m.id); toast(error ? `Couldn't update: ${error.message}` : "Updated."); void qc.invalidateQueries({ queryKey: ["memories"] }); } }} />
                 <Chip>{m.source === "user" ? "you" : m.source}</Chip>
-                <button className="icon-btn" aria-label="Delete memory" onClick={async () => { await supabase.from("ai_memories").delete().eq("id", m.id); void qc.invalidateQueries({ queryKey: ["memories"] }); }}><Trash2 size={15} aria-hidden /></button>
+                <button className="icon-btn" aria-label="Delete memory" onClick={async () => { const { error } = await supabase.from("ai_memories").delete().eq("id", m.id); toast(error ? `Couldn't delete: ${error.message}` : "Deleted."); void qc.invalidateQueries({ queryKey: ["memories"] }); }}><Trash2 size={15} aria-hidden /></button>
               </div>
             ))}
           </div>
           <div className="row nowrap">
             <input className="input" placeholder="Add something to remember, e.g. 'Fasts on Thursdays'" value={newMemory} onChange={(e) => setNewMemory(e.target.value)} aria-label="New memory" />
-            <Button variant="secondary" disabled={newMemory.trim().length < 3} onClick={async () => { await supabase.from("ai_memories").insert({ user_id: uid, content: newMemory.trim(), kind: "preference", source: "user", confidence: 1 }); setNewMemory(""); void qc.invalidateQueries({ queryKey: ["memories"] }); }}>Add</Button>
+            <Button variant="secondary" disabled={newMemory.trim().length < 3} onClick={async () => { const { error } = await supabase.from("ai_memories").insert({ user_id: uid, content: newMemory.trim(), kind: "preference", source: "user", confidence: 1 }); if (error) { toast(`Couldn't add: ${error.message}`); return; } setNewMemory(""); toast("Added."); void qc.invalidateQueries({ queryKey: ["memories"] }); }}>Add</Button>
           </div>
         </div>
       </Card>

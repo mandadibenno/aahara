@@ -6,7 +6,7 @@ import { checkTargetWeight, bmi, bmiCategoryAsian } from "@core/weight.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";
 import { useProfile, useUserId } from "../lib/hooks.ts";
-import { enablePush, pushSupported } from "../lib/push.ts";
+import { pushSupported, turnOnNotifications } from "../lib/push.ts";
 import { fmt } from "../lib/format.ts";
 import type { ConsentKind, Profile, TargetsResult } from "../lib/types.ts";
 import { Alert, Button, Card, Field, Segmented, Switch, useToast } from "../components/ui.tsx";
@@ -140,11 +140,7 @@ export function Onboarding() {
   }
 
   async function turnOnPush() {
-    const r = await enablePush(uid);
-    if (r === "granted") {
-      await supabase.rpc("set_consent", { p_kind: "notifications", p_granted: true });
-      toast("Notifications are on.");
-    } else toast(r === "denied" ? "Notifications were blocked in the browser." : "This browser can't receive notifications.");
+    toast((await turnOnNotifications(uid)).message);
   }
 
   const h = Number(f.height_cm), wkg = Number(f.weight);

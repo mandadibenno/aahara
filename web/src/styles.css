@@ -1116,7 +1116,10 @@ select.input {
 
 /* 4. Touch targets: at least 44px to the finger, even where the visual is smaller. */
 .tick, .week-dots span, .icon-btn, .switch, .check input { position: relative; }
-.tick::after, .switch::after { content: ""; position: absolute; inset: -6px; }
+.tick::after { content: ""; position: absolute; inset: -6px; }
+/* Switches: the whole row is the label, so the full width is the touch target. Never overlay the input itself. */
+.switch-row { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.switch-row:has(input:disabled) { cursor: default; opacity: 0.6; }
 .btn.sm { min-height: 40px; }
 .pill, .pick, .segmented button { min-height: 40px; }
 .nav a { min-width: 0; }

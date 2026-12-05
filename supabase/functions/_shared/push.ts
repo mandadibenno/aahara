@@ -23,10 +23,21 @@ export interface PushPayload {
   tag?: string;
 }
 
+/**
+ * True only when the person explicitly turned Notifications off in Privacy & Consent (latest choice
+ * is "no"). No choice recorded yet means devices they allowed keep getting pushes.
+ */
+export async function notificationsWithdrawn(a: Admin, userId: string): Promise<boolean> {
+  const { data } = await a.from("consents").select("granted").eq("user_id", userId).eq("kind", "notifications")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return data?.granted === false;
+}
+
 /** Sends to all of a person's subscriptions; removes ones the browser has revoked. Returns how many succeeded. */
 export async function sendPush(a: Admin, userId: string, payload: PushPayload, urgent = false): Promise<number> {
   const srv = await appServer();
   if (!srv) return 0;
+  if (await notificationsWithdrawn(a, userId)) return 0;
   const { data: subs } = await a.from("push_subscriptions").select("id, endpoint, p256dh, auth, failure_count").eq("user_id", userId);
   let ok = 0;
   for (const s of subs ?? []) {

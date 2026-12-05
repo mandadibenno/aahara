@@ -4,7 +4,7 @@ import { BellRing, Plus, Send, Trash2 } from "../components/icons.tsx";
 import { useReminders, useSettings, useUserId } from "../lib/hooks.ts";
 import { supabase } from "../lib/supabase.ts";
 import { callFunction } from "../lib/api.ts";
-import { enablePush, pushSupported } from "../lib/push.ts";
+import { currentPushPermission, PUSH_HELP, pushBlocker, turnOnNotifications } from "../lib/push.ts";
 import type { Reminder } from "../lib/types.ts";
 import { reminderCanSpeak, reminderSpoken } from "@core/briefing.ts";
 import { Alert, Button, Card, Field, Sheet, Switch, useToast } from "../components/ui.tsx";
@@ -39,15 +39,28 @@ export function Reminders() {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("custom");
   const [date, setDate] = useState("");
-  const perm = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+  const [perm, setPerm] = useState(currentPushPermission);
+  const blocker = pushBlocker();
+  const [enabling, setEnabling] = useState(false);
+  async function turnOn() {
+    if (enabling) return;
+    setEnabling(true);
+    const r = await turnOnNotifications(uid);
+    setEnabling(false);
+    setPerm(currentPushPermission());
+    toast(r.message);
+    void qc.invalidateQueries({ queryKey: ["consents"] });
+  }
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["reminders"] });
   const [testing, setTesting] = useState(false);
+  const [toggling, setToggling] = useState<string | null>(null);
   async function sendTest() {
     setTesting(true);
     try {
-      const r = await callFunction<{ devices: number; sent: number; push_configured: boolean }>("account", { action: "test_push" });
-      toast(!r.push_configured ? "Phone notifications aren't set up on the server yet. The test is in your inbox."
+      const r = await callFunction<{ devices: number; sent: number; push_configured: boolean; withdrawn?: boolean }>("account", { action: "test_push" });
+      toast(r.withdrawn ? "Notifications are turned off in Settings → Privacy & Consent. The test is in your inbox."
+        : !r.push_configured ? "Phone notifications aren't set up on the server yet. The test is in your inbox."
         : r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"}. It should arrive in a few seconds.`
         : r.devices ? "Couldn't reach this device. Turn notifications off and on again." : "No device has notifications turned on yet.");
     } catch (e) {
@@ -58,8 +71,13 @@ export function Reminders() {
   }
 
   async function toggle(r: Reminder, enabled: boolean) {
-    await supabase.from("reminders").update({ enabled }).eq("id", r.id);
-    void refresh();
+    if (toggling) return;
+    setToggling(r.id);
+    const { error } = await supabase.from("reminders").update({ enabled }).eq("id", r.id);
+    if (error) toast(`Couldn't save: ${error.message}`);
+    else toast(`${r.title}: ${enabled ? "on" : "off"}.`);
+    await refresh();
+    setToggling(null);
   }
 
   function open(r: Reminder | null) {
@@ -108,7 +126,8 @@ export function Reminders() {
         <Alert tone="warn" title="Notifications are off on this device">
           <div className="stack">
             <span>Reminders still appear in your notifications inbox in the app.</span>
-            {pushSupported() && <Button size="sm" variant="secondary" onClick={async () => { const r = await enablePush(uid); toast(r === "granted" ? "Notifications on." : "Blocked in browser settings."); }}><BellRing size={16} aria-hidden /> Turn on</Button>}
+            {blocker ? <span className="small muted">{PUSH_HELP[blocker]}</span>
+              : <Button size="sm" variant="secondary" onClick={turnOn} disabled={enabling}><BellRing size={16} aria-hidden /> {enabling ? "Turning on…" : "Turn on"}</Button>}
           </div>
         </Alert>
       )}
@@ -132,7 +151,7 @@ export function Reminders() {
                   <span className="title">{r.title}</span><br />
                   <span className="small muted tnum">{r.schedule.times.join(", ")}{r.schedule.days?.length ? ` · ${r.schedule.days.map((d) => DAYS[d]).join(" ")}` : ""}{r.schedule.date ? ` · ${r.schedule.date}` : ""}</span>
                 </button>
-                <span className="switch"><input type="checkbox" role="switch" aria-label={`${r.title} on`} checked={r.enabled} onChange={(e) => toggle(r, e.target.checked)} /></span>
+                <label className="switch" style={{ padding: 7, margin: -7, boxSizing: "content-box" }}><input type="checkbox" role="switch" aria-label={`${r.title} on`} checked={r.enabled} disabled={toggling === r.id} aria-busy={toggling === r.id || undefined} onChange={(e) => void toggle(r, e.target.checked)} /></label>
               </div>
             ))}
           </div>

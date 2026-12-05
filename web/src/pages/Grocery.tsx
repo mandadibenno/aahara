@@ -457,20 +457,20 @@ function ReminderCard() {
     const res = r.data
       ? await supabase.from("reminders").update({ enabled, schedule }).eq("id", r.data.id)
       : await supabase.from("reminders").insert({ user_id: uid, kind: "grocery", title: "Grocery list for tomorrow", schedule, enabled });
-    if (res.error) return toast(res.error.message);
+    if (res.error) { toast(`Couldn't save: ${res.error.message}`); throw res.error; }
     await qc.invalidateQueries({ queryKey: ["reminders"] });
     toast(enabled ? `You'll get tomorrow's list at ${t} when there's something to buy.` : "Evening grocery reminder off.");
   }
   if (r.isLoading) return null;
   return (
     <Card>
-      <Switch checked={!!r.data?.enabled} onChange={(v) => void save(v)} label="Evening shopping reminder"
+      <Switch checked={!!r.data?.enabled} onChange={(v) => save(v)} label="Evening shopping reminder"
         description="A notification with tomorrow's list, only when you need to buy something." />
       {r.data?.enabled && (
         <div className="row" style={{ gap: 8, marginTop: 10 }}>
           <label className="small muted" htmlFor="grocery-time">At</label>
           <input id="grocery-time" className="input" type="time" defaultValue={time} style={{ maxWidth: 140, minHeight: 40 }}
-            onBlur={(e) => { if (/^\d{2}:\d{2}$/.test(e.target.value) && e.target.value !== time) void save(true, e.target.value); }} />
+            onBlur={(e) => { if (/^\d{2}:\d{2}$/.test(e.target.value) && e.target.value !== time) save(true, e.target.value).catch(() => undefined); }} />
         </div>
       )}
     </Card>

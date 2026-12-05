@@ -48,18 +48,50 @@ export function Field({ label, hint, error, children, id }: { label: ReactNode; 
   );
 }
 
-export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean }) {
+/**
+ * A toggle. The whole row is the touch target. When onChange returns a promise (a save), the switch
+ * shows the new position at once, ignores further taps until the save settles, and returns to the
+ * saved value afterwards: if the save failed, it goes back by itself (the handler shows the error).
+ */
+export function Switch({ checked, onChange, label, description, disabled, busy }: { checked: boolean; onChange: (v: boolean) => void | Promise<unknown>; label: ReactNode; description?: ReactNode; disabled?: boolean; busy?: boolean }) {
   const id = useId();
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [settling, setSettling] = useState(false);
+  const shown = pending ?? checked;
+  // Saved: hold the new position until the refreshed value arrives (no flicker back), at most 4 s.
+  if (settling && pending !== null && checked === pending) {
+    setSettling(false);
+    setPending(null);
+  }
+  useEffect(() => {
+    if (!settling) return;
+    const t = window.setTimeout(() => { setSettling(false); setPending(null); }, 4000);
+    return () => window.clearTimeout(t);
+  }, [settling]);
+  async function change(v: boolean) {
+    if (pending !== null) return;
+    const result = onChange(v);
+    if (!result || typeof (result as Promise<unknown>).then !== "function") return;
+    setPending(v);
+    try {
+      await result;
+      setSettling(true);
+    } catch {
+      // The handler reports the error; the switch falls back to the saved value.
+      setPending(null);
+    }
+  }
   return (
-    <div className="row between nowrap" style={{ minHeight: 48 }}>
-      <label htmlFor={id} className="grow">
+    <label htmlFor={id} className="row between nowrap switch-row" style={{ minHeight: 48 }}>
+      <span className="grow">
         <span className="bold">{label}</span>
         {description && <span className="muted small" style={{ display: "block" }}>{description}</span>}
-      </label>
-      <span className="switch">
-        <input id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       </span>
-    </div>
+      <span className="switch">
+        <input id={id} type="checkbox" role="switch" checked={shown} disabled={disabled} aria-busy={busy || pending !== null || undefined}
+          onChange={(e) => void change(e.target.checked)} />
+      </span>
+    </label>
   );
 }
 

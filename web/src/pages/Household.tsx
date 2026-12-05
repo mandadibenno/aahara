@@ -37,7 +37,7 @@ export function Household() {
   const members = household.data ?? [];
   const partner = members.find((m) => !m.is_me);
   const sharingConsent = consents.data?.partner_sharing === true;
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["household"] }); void qc.invalidateQueries({ queryKey: ["consents"] }); };
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["household"] }), qc.invalidateQueries({ queryKey: ["consents"] })]);
 
   async function invite() {
     setBusy(true);
@@ -63,17 +63,20 @@ export function Household() {
     if (!partner) return;
     if (enabled && !sharingConsent) {
       const { error: err } = await supabase.rpc("set_consent", { p_kind: "partner_sharing", p_granted: true });
-      if (err) return toast(err.message);
+      if (err) { toast(`Couldn't turn on sharing: ${err.message}`); throw err; }
     }
     const { error: err } = await supabase.rpc("set_share_scope", { p_grantee: partner.member_id, p_scope: scope, p_enabled: enabled });
-    if (err) toast(err.message);
-    refresh();
+    if (err) { toast(`Couldn't save: ${err.message}`); throw err; }
+    toast(enabled ? "Shared with your partner." : "No longer shared.");
+    await refresh();
   }
 
   async function setSharedPlanning(v: boolean) {
     if (!members[0]) return;
-    await supabase.from("households").update({ shared_planning: v }).eq("id", members[0].household_id);
-    refresh();
+    const { data, error: err } = await supabase.from("households").update({ shared_planning: v }).eq("id", members[0].household_id).select("id");
+    if (err || !data?.length) { toast(`Couldn't save: ${err?.message ?? "only household members can change this."}`); throw err ?? new Error("not saved"); }
+    toast(v ? "Shared meal planning on." : "Shared meal planning off.");
+    await refresh();
   }
 
   async function leave() {
