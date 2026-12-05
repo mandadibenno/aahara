@@ -65,7 +65,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
     // Trusted Web Activity: the Ojas web app full-screen, with WebView fallback.
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
