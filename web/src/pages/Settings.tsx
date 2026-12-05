@@ -13,6 +13,7 @@ import type { ThemeChoice } from "../lib/theme.ts";
 import type { ConsentKind, Profile } from "../lib/types.ts";
 import { Alert, Button, Card, Chip, Field, Segmented, Switch, useToast } from "../components/ui.tsx";
 import { PageHeader } from "../components/brand.tsx";
+import { AndroidAppDownload } from "../components/AndroidApp.tsx";
 
 const CONSENTS: { kind: ConsentKind; label: string; help: string }[] = [
   { kind: "health_data", label: "Store my health information", help: "Required for the app to work. Turning it off stops new data being stored; delete your account to remove existing data." },
@@ -281,8 +282,8 @@ export function SettingsPage() {
 
       <Card title="Devices & watch sync">
         <div className="stack" id="devices">
-          <p className="small muted">The <strong>Ojas Android app</strong> includes watch sync: it reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password. <a href="https://github.com/mandadibenno/aahara/releases/latest" target="_blank" rel="noopener">Download the Android app</a>.</p>
-          {/Android/i.test(navigator.userAgent) && <a className="btn secondary sm" href="aahara://sync"><Smartphone size={16} aria-hidden /> Open watch sync</a>}
+          <p className="small muted">The <strong>Ojas Android app</strong> includes watch sync: it reads Galaxy Watch, Pixel Watch and Fitbit data from Health Connect and uploads it here. The phone never sees your password.</p>
+          <AndroidAppDownload />
           {pair ? (
             <Alert tone="good" title={`Pairing code: ${pair.code}`}>
               <div className="stack">

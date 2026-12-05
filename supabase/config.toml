@@ -129,3 +129,7 @@ import_map = "./functions/deno.json"
 [functions.backup]
 verify_jwt = false
 import_map = "./functions/deno.json"
+
+[functions.app-release]
+verify_jwt = true
+import_map = "./functions/deno.json"

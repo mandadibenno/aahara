@@ -1,11 +1,19 @@
 name: Android app release
 
 # Builds the signed Ojas Android app (web app in a Trusted Web Activity + Health Connect watch sync)
-# and publishes it as a GitHub Release. Trigger: push a tag like android-v1.0.0, or run manually.
+# and publishes it as a GitHub Release. Triggers: a tag like android-v1.0.0, a manual run, or
+# automatically from "Android launch test" after an Android change passes on the deploy branch.
+# The web app reads the newest release (app-release function) and prompts Android users to update.
 on:
   push:
     tags: ["android-v*", "sync-v*"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 1.1.3 (tag android-v<version> is created)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -37,14 +45,20 @@ jobs:
       - name: Version
         id: v
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then name="${GITHUB_REF_NAME#android-v}"; name="${name#sync-v}"; else name="1.0.${{ github.run_number }}"; fi
+          if [ -n "${{ inputs.version }}" ]; then name="${{ inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then name="${GITHUB_REF_NAME#android-v}"; name="${name#sync-v}"
+          else name="1.0.${{ github.run_number }}"; fi
+          # versionCode from the version (1.2.3 -> 1002003): always increases with the version, so
+          # Android installs each update over the previous one (same package, same signing key).
+          IFS=. read -r a b c <<< "$name"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$(( ${a:-0} * 1000000 + ${b:-0} * 1000 + ${c:-0} ))" >> "$GITHUB_OUTPUT"
       - name: Build signed release
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
+          VERSION_CODE: ${{ steps.v.outputs.code }}
           VERSION_NAME: ${{ steps.v.outputs.name }}
         run: gradle -p android testReleaseUnitTest assembleRelease
       - name: Check the APK is signed with the release key
@@ -60,8 +74,10 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.p12"
       - uses: softprops/action-gh-release@v3
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.version != ''
         with:
+          tag_name: android-v${{ steps.v.outputs.name }}
+          target_commitish: ${{ github.sha }}
           name: Ojas for Android ${{ steps.v.outputs.name }}
           files: dist/*.apk
           body: |

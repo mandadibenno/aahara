@@ -24,6 +24,8 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
+        // The web app reads ?android_app=<version> on launch to offer updates when a newer APK is out.
+        resValue("string", "app_launch_url", "https://app.pramodbenno.in/?android_app=$versionName")
     }
 
     signingConfigs {
@@ -56,7 +58,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; resValues = true }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 

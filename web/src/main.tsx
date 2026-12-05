@@ -8,8 +8,10 @@ import { CelebrateProvider } from "./components/brand.tsx";
 import { App } from "./App.tsx";
 import { applyTheme, watchSystemTheme } from "./lib/theme.ts";
 import { registerServiceWorker } from "./lib/sw-register.ts";
+import { captureAndroidAppVersion } from "./lib/androidApp.ts";
 import "./styles.css";
 
+captureAndroidAppVersion();
 applyTheme();
 watchSystemTheme();
 

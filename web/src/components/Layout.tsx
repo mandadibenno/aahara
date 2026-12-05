@@ -2,6 +2,7 @@ import { Suspense, useRef } from "react";
 import { useScrollFade } from "../lib/scrollFade.ts";
 import type { CSSProperties } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { AndroidUpdateBanner } from "./AndroidApp.tsx";
 import { Bell, Footprints, HeartPulse, Home, Salad, Settings, UserRound, Users } from "./icons.tsx";
 import type { LucideIcon } from "./icons.tsx";
 import { Logo, Orb } from "./brand.tsx";
@@ -93,6 +94,7 @@ export function Layout() {
       <main className="main" id="main">
         <MeButton onMe={loc.pathname === "/me" || loc.pathname.startsWith("/me/")} />
         <SectionTabs path={loc.pathname} />
+        <AndroidUpdateBanner />
         <div className="page" key={loc.pathname}>
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Loading />}>
