@@ -1169,3 +1169,7 @@ dialog.sheet { max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - 1
   .btn { padding-left: 16px; padding-right: 16px; }
   .segmented button { padding: 8px 10px; }
 }
+
+/* App-wide notice (e.g. Android app update) at the top of a page; clears the top-right buttons on phones. */
+.app-banner { margin-bottom: 14px; }
+@media (max-width: 959px) { .app-banner { margin-top: 50px; } }

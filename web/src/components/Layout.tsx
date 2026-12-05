@@ -94,8 +94,8 @@ export function Layout() {
       <main className="main" id="main">
         <MeButton onMe={loc.pathname === "/me" || loc.pathname.startsWith("/me/")} />
         <SectionTabs path={loc.pathname} />
-        <AndroidUpdateBanner />
         <div className="page" key={loc.pathname}>
+          <AndroidUpdateBanner />
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Loading />}>
               <Outlet />

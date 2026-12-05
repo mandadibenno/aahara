@@ -366,6 +366,7 @@ export const supabase = {
   functions: {
     invoke: async (name: string, opts?: { body?: { action?: string } }) => {
       if (name === "targets") return { data: TARGETS, error: null };
+      if (name === "app-release") return { data: { android: { version: "1.1.3", url: "#apk", page: "#release", size: 3720169, published_at: "2026-12-05T04:30:00Z" } }, error: null };
       if (name === "ai-admin" && opts?.body?.action === "status") return { data: AI_STATUS, error: null };
       if (name === "ai-admin" && opts?.body?.action === "test") return { data: { results: [{ provider: "openai", model: "gpt-6-luna", ok: true, ms: 640, error: null }, { provider: "gemini", model: "gemini-3.5-flash-lite", ok: true, ms: 910, error: null }], missing_keys: ["anthropic"] }, error: null };
       if (name === "assistant" && opts?.body?.action === "undo") return { data: { undone: true, message: "Undone." }, error: null };

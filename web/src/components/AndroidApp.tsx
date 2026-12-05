@@ -38,12 +38,14 @@ export function AndroidUpdateBanner() {
   const latest = release.data;
   if (!updateAvailable(installed, latest) || !latest || dismissed === latest.version) return null;
   return (
-    <div style={{ marginBottom: 12 }}>
+    <div className="app-banner">
       <Alert tone="info" title={`Ojas for Android ${latest.version} is available`}>
-        <div className="row">
-          <span className="small grow">You have {installed}. Updating keeps you signed in.</span>
+        <div className="stack" style={{ ["--gap" as string]: "10px" }}>
+          <span className="small">You have {installed}. Updating keeps you signed in and keeps your watch permissions.</span>
+          <div className="row">
           <a className="btn primary sm" href={latest.url} rel="noopener"><Download size={16} aria-hidden /> Update</a>
           <Button size="sm" variant="secondary" onClick={() => { dismissUpdate(latest.version); setDismissed(latest.version); }}>Later</Button>
+          </div>
         </div>
       </Alert>
     </div>
